@@ -350,22 +350,12 @@ class Service implements Pickup_Location_Service_Interface {
 	}
 
 	/**
-	 * Whether the checkout cart holds a product marked as 18+.
-	 *
-	 * The classic and the blocks checkout both run the lookup in a front-end
-	 * request, where WooCommerce has loaded the cart. Without a cart there is
-	 * nothing to restrict.
+	 * Whether the checkout cart ships a product marked as 18+.
 	 *
 	 * @return bool
 	 */
 	protected function cart_contains_adults_only_products(): bool {
-		$cart = function_exists( 'WC' ) ? WC()->cart : null;
-
-		if ( ! $cart instanceof \WC_Cart ) {
-			return false;
-		}
-
-		return Utils::contains_adults_only_products( $cart->get_cart() );
+		return Utils::cart_contains_adults_only_products();
 	}
 
 	/**

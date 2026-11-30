@@ -822,6 +822,42 @@ class Utils {
 	}
 
 	/**
+	 * Whether the current cart ships a product marked as 18+.
+	 *
+	 * A variation can be marked on its own or inherit the mark from its parent,
+	 * so both are checked.
+	 *
+	 * @return bool
+	 */
+	public static function cart_contains_adults_only_products(): bool {
+		$cart = function_exists( 'WC' ) ? WC()->cart : null;
+
+		if ( ! $cart instanceof \WC_Cart ) {
+			return false;
+		}
+
+		foreach ( $cart->get_cart() as $item ) {
+			$product = $item['data'] ?? null;
+
+			if ( ! $product instanceof WC_Product || ! $product->needs_shipping() ) {
+				continue;
+			}
+
+			if ( self::is_adults_only_product( $product ) ) {
+				return true;
+			}
+
+			$parent = $product->get_parent_id() ? wc_get_product( $product->get_parent_id() ) : null;
+
+			if ( $parent instanceof WC_Product && self::is_adults_only_product( $parent ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Check if the given product is marked as adults-only.
 	 *
 	 * @param WC_Product $product Product object.

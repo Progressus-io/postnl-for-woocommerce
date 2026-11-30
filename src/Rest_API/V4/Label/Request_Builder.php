@@ -106,9 +106,10 @@ class Request_Builder {
 	 *                                  ('signature'|'deliverycode'), insuredValue (float),
 	 *                                  statedAddressOnly (bool), returnWhenNotHome (bool),
 	 *                                  minimalAgeCheck ('16+'|'18+'), deliveryWindow
-	 *                                  ('evening'|'morning') and deliveryWindowDuration
-	 *                                  ('24hours'|'non24hours'). deliveryWindow is set from
-	 *                                  the order's delivery-day selection by the caller;
+	 *                                  ('evening'|'morning'), guaranteedBefore ('10:00'|'12:00',
+	 *                                  morning only, default '10:00') and deliveryWindowDuration
+	 *                                  ('24hours'|'non24hours'). deliveryWindow and guaranteedBefore
+	 *                                  are set from the order's delivery-day selection by the caller;
 	 *                                  the duration comes from the mapper's letterbox rows.
 	 *     @type array  $international  Optional EU/ROW data: bundle ('track_trace'|'insured'|
 	 *                                  'insured_plus') and customs (currency, transaction_code,
@@ -354,7 +355,8 @@ class Request_Builder {
 		$age_check    = MinimalAgeCheck::tryFrom( (string) ( $flags['minimalAgeCheck'] ?? '' ) );
 		$window       = self::delivery_window(
 			(string) ( $flags['deliveryWindow'] ?? '' ),
-			(string) ( $flags['deliveryWindowDuration'] ?? '' )
+			(string) ( $flags['deliveryWindowDuration'] ?? '' ),
+			(string) ( $flags['guaranteedBefore'] ?? '' )
 		);
 		// isset (not ! empty) so a legitimately zero insured value is still sent, matching
 		// the legacy Amounts block, which emits Value 0 rather than omitting the block.
@@ -383,22 +385,26 @@ class Request_Builder {
 	 * Evening is the only service emitted. A sandbox probe confirmed that shape is what
 	 * labelconfirm expects for an evening shipment: the service enum's GuaranteedBefore*
 	 * cases are rejected as an unknown value, and guaranteed delivery is a separate
-	 * guaranteedBefore field. The checkout's morning slot is PostNL's "Guaranteed
-	 * before 10" (characteristic 118, option 007), which the v2 to v4 conversion
-	 * table maps to guaranteedBefore 10:00. Legacy V1 labels still send option 008
-	 * (before 12:00) for the same slot. A standard/daytime selection carries neither.
+	 * guaranteedBefore field. Morning ships as "Guaranteed before 10" (characteristic
+	 * 118, option 007, guaranteedBefore 10:00), or before 12:00 when the caller resolved
+	 * it from a released-checkout 08:00-12:00 slot. A standard/daytime selection carries neither.
 	 *
 	 * The duration is what makes a letterbox valid: labelconfirm rejects one without
 	 * it, and it selects the 24h or the 48h product.
 	 *
-	 * @param string $window   Resolved window key: 'evening', 'morning' or ''.
-	 * @param string $duration DeliveryWindowDuration value, or '' when none applies.
+	 * @param string $window            Resolved window key: 'evening', 'morning' or ''.
+	 * @param string $duration          DeliveryWindowDuration value, or '' when none applies.
+	 * @param string $guaranteed_before Morning guarantee: '12:00', or anything else for 10:00.
 	 * @return DeliveryWindow|null
 	 */
-	private static function delivery_window( string $window, string $duration ): ?DeliveryWindow {
+	private static function delivery_window( string $window, string $duration, string $guaranteed_before = '' ): ?DeliveryWindow {
 		$service    = 'evening' === $window ? DeliveryWindowService::Evening : null;
-		$guaranteed = 'morning' === $window ? DeliveryWindowGuaranteed::Before_10_00 : null;
 		$duration   = DeliveryWindowDuration::tryFrom( $duration );
+		$guaranteed = null;
+
+		if ( 'morning' === $window ) {
+			$guaranteed = '12:00' === $guaranteed_before ? DeliveryWindowGuaranteed::Before_12_00 : DeliveryWindowGuaranteed::Before_10_00;
+		}
 
 		if ( null === $service && null === $guaranteed && null === $duration ) {
 			return null;

@@ -426,6 +426,81 @@ class ServiceTest extends UnitTestCase {
 		);
 	}
 
+	/**
+	 * @testdox extract_fields() resolves the morning guarantee from the slot's end: $window_end gives $expected.
+	 * @dataProvider morning_window_end_provider
+	 *
+	 * The item-info parser appends ":00" to the stored end, so a V4 checkout slot ending
+	 * "10:00:00" arrives as "10:00:00:00" and a released-checkout slot "12:00" as "12:00:00".
+	 *
+	 * @param string $window_end Parsed delivery_day 'to' value.
+	 * @param string $expected   Expected services['guaranteedBefore'].
+	 */
+	public function test_extract_fields_resolves_the_morning_guarantee_from_the_window_end( string $window_end, string $expected ): void {
+		$service = new Testable_Label_Service(
+			new Spy_Label_Client_Factory( new Client_Factory_Settings(), new Failing_Http_Client() ),
+			self::V4_KEY,
+			new NullLogger()
+		);
+
+		$item_info               = new Fake_Shipping_Item_Info( array( 'subtotal' => 42.00 ), array(), array( 'delivery_type' => 'Standard' ) );
+		$item_info->delivery_day = array(
+			'type' => '08:00-12:00',
+			'to'   => $window_end,
+		);
+
+		$fields = $this->extract_fields(
+			$service,
+			$item_info,
+			array( 'shipmentType' => 'parcel', 'services' => array() ),
+			array()
+		);
+
+		$this->assertSame( 'morning', $fields['services']['deliveryWindow'] );
+		$this->assertSame( $expected, $fields['services']['guaranteedBefore'] );
+	}
+
+	/**
+	 * Parsed morning slot ends and the guarantee each resolves to.
+	 *
+	 * @return array
+	 */
+	public static function morning_window_end_provider(): array {
+		return array(
+			'V4 checkout slot ending 10:00'       => array( '10:00:00:00', '10:00' ),
+			'released checkout slot ending 12:00' => array( '12:00:00', '12:00' ),
+			'a slot ending before 10:00'          => array( '09:00:00', '10:00' ),
+			'no end recorded'                     => array( '', '10:00' ),
+			'an unreadable end'                   => array( 'noon', '10:00' ),
+		);
+	}
+
+	/**
+	 * @testdox extract_fields() adds no morning guarantee to an evening window.
+	 */
+	public function test_extract_fields_adds_no_guarantee_to_an_evening_window(): void {
+		$service = new Testable_Label_Service(
+			new Spy_Label_Client_Factory( new Client_Factory_Settings(), new Failing_Http_Client() ),
+			self::V4_KEY,
+			new NullLogger()
+		);
+
+		$item_info               = new Fake_Shipping_Item_Info( array( 'subtotal' => 42.00 ), array(), array() );
+		$item_info->delivery_day = array(
+			'type' => 'Evening',
+			'to'   => '22:00:00',
+		);
+
+		$fields = $this->extract_fields(
+			$service,
+			$item_info,
+			array( 'shipmentType' => 'parcel', 'services' => array() ),
+			array()
+		);
+
+		$this->assertArrayNotHasKey( 'guaranteedBefore', $fields['services'] );
+	}
+
 	// ── Handover date ────────────────────────────────────────────────────────
 
 	/**

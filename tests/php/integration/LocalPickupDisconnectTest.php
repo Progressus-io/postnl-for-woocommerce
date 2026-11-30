@@ -419,7 +419,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 		$this->make_blocks_handler()->postnl_validate_address_in_cart( $errors, WC()->cart );
 
 		$this->assertSame( $expect_error, $errors->has_errors() );
-		$this->assertSame( $expect_error, (bool) WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker', false ) );
+		$this->assertTrue( (bool) WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker', false ), 'The marker must stay until the address is checked again.' );
 	}
 
 	/**

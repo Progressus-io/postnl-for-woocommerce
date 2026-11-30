@@ -78,8 +78,8 @@ class Extend_Block_Core {
 	 * @return void
 	 */
 	public function postnl_validate_address_in_cart( $errors, $cart ) {
+		// Keep the invalid address marker so a switch back to a PostNL rate stays blocked until the address is checked again.
 		if ( Utils::is_local_pickup_chosen() ) {
-			WC()->session->__unset( POSTNL_SETTINGS_ID . '_invalid_address_marker' );
 			return;
 		}
 

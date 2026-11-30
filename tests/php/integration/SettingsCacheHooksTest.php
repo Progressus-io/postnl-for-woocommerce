@@ -482,6 +482,35 @@ class SettingsCacheHooksTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox The settings object WooCommerce renders after a save holds the saved values when the shipping methods were loaded twice.
+	 */
+	public function test_rendered_settings_object_has_the_saved_values_after_a_second_load(): void {
+		$this->store_settings( 'NL', array( 'customer_num' => '111' ) );
+
+		foreach ( $this->postnl_callbacks( self::SAVE_HOOK ) as $owner ) {
+			remove_action( self::SAVE_HOOK, array( $owner, 'process_admin_options' ), 10 );
+		}
+
+		// Other code loads the shipping methods before the settings screen saves.
+		WC()->shipping()->load_shipping_methods();
+		WC()->shipping()->load_shipping_methods();
+
+		$_POST['woocommerce_postnl_environment_mode'] = 'sandbox';
+		$_POST['woocommerce_postnl_customer_num']     = '55667788';
+
+		try {
+			do_action( self::SAVE_HOOK );
+
+			$rendered = WC()->shipping()->get_shipping_methods()['postnl'];
+
+			$this->assertSame( '55667788', get_option( 'woocommerce_postnl_settings' )['customer_num'] );
+			$this->assertSame( '55667788', $rendered->get_option( 'customer_num' ), 'The object WooCommerce renders after the save must hold the saved value.' );
+		} finally {
+			WC()->shipping()->unregister_shipping_methods();
+		}
+	}
+
+	/**
 	 * @testdox A zone instance save stores the PostNL instance fields when no settings level object exists.
 	 */
 	public function test_zone_instance_save_without_a_settings_level_object(): void {

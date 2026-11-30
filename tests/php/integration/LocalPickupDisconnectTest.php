@@ -423,6 +423,36 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox Blocks checkout still blocks a PostNL order after a switch to Local pickup and back, before the address is checked again.
+	 */
+	public function test_blocks_rejected_address_still_blocks_after_switch_back_from_local_pickup(): void {
+		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+		WC()->customer->set_shipping_country( 'NL' );
+
+		( new Container( false ) )->validated_address(
+			array(
+				'shipping_country'      => 'NL',
+				'shipping_postcode'     => '6591 BA',
+				'shipping_house_number' => '999',
+			)
+		);
+
+		$handler = $this->make_blocks_handler();
+
+		// The Store API cart response after the switch to Pickup runs the cart check.
+		WC()->session->set( 'chosen_shipping_methods', array( 'pickup_location:0' ) );
+		$pickup_errors = new \WP_Error();
+		$handler->postnl_validate_address_in_cart( $pickup_errors, WC()->cart );
+		$this->assertFalse( $pickup_errors->has_errors(), 'The Local pickup order must go through.' );
+
+		// Back on delivery, the order is placed before the container's lookup checks the address again.
+		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+		$delivery_errors = new \WP_Error();
+		$handler->postnl_validate_address_in_cart( $delivery_errors, WC()->cart );
+		$this->assertTrue( $delivery_errors->has_errors(), 'The rejected address must still block the PostNL order.' );
+	}
+
+	/**
 	 * Classic checkout method and whether PostNL must check the address.
 	 *
 	 * @return array

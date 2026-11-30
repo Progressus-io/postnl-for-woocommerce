@@ -45,6 +45,20 @@ class SettingsCacheHooksTest extends IntegrationTestCase {
 	private $builds = 0;
 
 	/**
+	 * Stored merchant codes before the test.
+	 *
+	 * @var mixed
+	 */
+	private $orig_merchant_codes;
+
+	/**
+	 * Zone instance options a test stored.
+	 *
+	 * @var string[]
+	 */
+	private $instance_options = array();
+
+	/**
 	 * Back up the options the tests overwrite and start counting field list builds.
 	 */
 	protected function setUp(): void {
@@ -52,6 +66,8 @@ class SettingsCacheHooksTest extends IntegrationTestCase {
 
 		$this->orig_country = get_option( 'woocommerce_default_country' );
 		$this->orig_option  = get_option( 'woocommerce_postnl_settings' );
+
+		$this->orig_merchant_codes = get_option( PostNL::MERCHANT_CODES_OPTION );
 
 		add_filter( 'gettext', array( $this, 'count_field_list_builds' ), 10, 3 );
 	}
@@ -65,8 +81,20 @@ class SettingsCacheHooksTest extends IntegrationTestCase {
 			$_POST['woocommerce_postnl_environment_mode'],
 			$_POST['woocommerce_postnl_api_keys'],
 			$_POST['woocommerce_postnl_api_keys_new'],
-			$_POST['woocommerce_postnl_customer_num']
+			$_POST['woocommerce_postnl_customer_num'],
+			$_POST['woocommerce_postnl_enable_pickup_points'],
+			$_REQUEST['instance_id']
 		);
+
+		foreach ( $this->instance_options as $option ) {
+			delete_option( $option );
+		}
+
+		if ( false === $this->orig_merchant_codes ) {
+			delete_option( PostNL::MERCHANT_CODES_OPTION );
+		} else {
+			update_option( PostNL::MERCHANT_CODES_OPTION, $this->orig_merchant_codes );
+		}
 
 		if ( false === $this->orig_option ) {
 			delete_option( 'woocommerce_postnl_settings' );
@@ -390,5 +418,127 @@ class SettingsCacheHooksTest extends IntegrationTestCase {
 		update_option( 'woocommerce_default_country', 'BE' );
 
 		$this->assertSame( '', $settings->get_country_option( $field, 'fallback' ) );
+	}
+
+	/**
+	 * Legacy key fields that are hidden until a key is stored.
+	 *
+	 * @return array
+	 */
+	public static function legacy_key_provider(): array {
+		return array(
+			'production key' => array( 'api_keys', 'OLDKEY-2' ),
+			'sandbox key'    => array( 'api_keys_sandbox', 'OLDSANDBOX-2' ),
+		);
+	}
+
+	/**
+	 * @testdox A legacy key stored without init_settings is returned once the field list was already read.
+	 *
+	 * @dataProvider legacy_key_provider
+	 *
+	 * @param string $field Legacy key field.
+	 * @param string $key   Key to store.
+	 */
+	public function test_legacy_key_stored_without_init_settings_is_returned( string $field, string $key ): void {
+		$settings = $this->store_settings( 'NL', array( $field => '' ) );
+
+		$this->assertSame( '', $settings->get_country_option( $field, '' ) );
+
+		$settings->update_option( $field, $key );
+
+		$this->assertSame( $key, $settings->get_country_option( $field, '' ) );
+	}
+
+	/**
+	 * @testdox A settings save through the save action runs once and is read back when zone instances were created first.
+	 */
+	public function test_settings_save_through_the_action_runs_once(): void {
+		$this->store_settings( 'NL', array( 'customer_num' => '111' ) );
+		$this->reset_hooks();
+
+		new PostNL( 3 );
+		new PostNL();
+		new PostNL( 4 );
+		new PostNL();
+
+		$saves = 0;
+		$count = static function ( $fields ) use ( &$saves ) {
+			++$saves;
+			return $fields;
+		};
+
+		$_POST['woocommerce_postnl_environment_mode']     = 'sandbox';
+		$_POST['woocommerce_postnl_customer_num']         = '55667788';
+		$_POST['woocommerce_postnl_enable_pickup_points'] = '1';
+
+		add_filter( 'woocommerce_settings_api_sanitized_fields_postnl', $count );
+		do_action( self::SAVE_HOOK );
+		remove_filter( 'woocommerce_settings_api_sanitized_fields_postnl', $count );
+
+		$this->assertSame( 1, $saves, 'The plugin settings must be saved once.' );
+		$this->assertSame( '55667788', get_option( 'woocommerce_postnl_settings' )['customer_num'] );
+		$this->assertSame( '55667788', Settings::get_instance()->get_customer_num() );
+	}
+
+	/**
+	 * @testdox A zone instance save stores the PostNL instance fields when no settings level object exists.
+	 */
+	public function test_zone_instance_save_without_a_settings_level_object(): void {
+		$this->reset_hooks();
+		$this->instance_options[] = 'woocommerce_postnl_9_settings';
+
+		$method = new PostNL( 9 );
+		$method->set_post_data(
+			array(
+				'woocommerce_postnl_title'                     => 'PostNL zone 9',
+				'woocommerce_postnl_tax_status'                => 'none',
+				'woocommerce_postnl_cost'                      => '4',
+				'woocommerce_postnl_minimum_for_free_shipping' => '25',
+			)
+		);
+		$_REQUEST['instance_id'] = '9';
+
+		$method->process_admin_options();
+
+		$stored = get_option( 'woocommerce_postnl_9_settings' );
+
+		$this->assertSame( 'PostNL zone 9', $stored['title'] );
+		$this->assertSame( '25', $stored['minimum_for_free_shipping'] ?? null );
+	}
+
+	/**
+	 * @testdox A zone instance applies its own free shipping threshold when another object registered the fields filter.
+	 */
+	public function test_zone_instance_applies_its_free_shipping_threshold(): void {
+		$this->reset_hooks();
+		$this->instance_options[] = 'woocommerce_postnl_8_settings';
+
+		update_option(
+			'woocommerce_postnl_8_settings',
+			array(
+				'title'                     => 'PostNL zone 8',
+				'tax_status'                => 'none',
+				'cost'                      => '5',
+				'minimum_for_free_shipping' => '5',
+			)
+		);
+
+		new PostNL();
+		$method = new PostNL( 8 );
+		$method->calculate_shipping(
+			array(
+				'cart_subtotal' => 10,
+				'contents'      => array(),
+				'contents_cost' => 10,
+				'destination'   => array( 'country' => 'NL' ),
+			)
+		);
+
+		$rates = array_values( $method->rates );
+
+		$this->assertCount( 1, $rates );
+		$this->assertSame( 'PostNL zone 8', $rates[0]->get_label() );
+		$this->assertSame( 0.0, (float) $rates[0]->get_cost() );
 	}
 }

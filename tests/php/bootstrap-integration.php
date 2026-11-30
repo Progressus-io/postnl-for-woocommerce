@@ -26,3 +26,14 @@ $_SERVER['HTTP_HOST']   = 'localhost';
 $_SERVER['REQUEST_URI'] = '/';
 
 require_once $wp_root . '/wp-load.php';
+
+fwrite(
+	STDERR,
+	sprintf(
+		"[ci-debug] WP=%s WC=%s base_country=%s postnl_filter=%s\n",
+		get_bloginfo( 'version' ),
+		defined( 'WC_VERSION' ) ? WC_VERSION : 'none',
+		get_option( 'woocommerce_default_country' ),
+		var_export( has_filter( 'woocommerce_shipping_methods', array( \PostNLWooCommerce\postnl(), 'add_shipping_method' ) ), true )
+	)
+);

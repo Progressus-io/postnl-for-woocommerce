@@ -453,6 +453,89 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox Blocks checkout treats a cart with no chosen rate as a PostNL cart, so a rejected address still blocks it.
+	 */
+	public function test_rejected_address_blocks_cart_without_chosen_rate(): void {
+		WC()->session->set( 'chosen_shipping_methods', array() );
+		WC()->session->set( POSTNL_SETTINGS_ID . '_invalid_address_marker', true );
+		WC()->customer->set_shipping_country( 'NL' );
+
+		$errors = new \WP_Error();
+		$this->make_blocks_handler()->postnl_validate_address_in_cart( $errors, WC()->cart );
+
+		$this->assertFalse( Utils::is_local_pickup_chosen() );
+		$this->assertTrue( $errors->has_errors() );
+	}
+
+	/**
+	 * @testdox Blocks endpoint clears the PostNL checkout session when Local pickup is the chosen rate.
+	 */
+	public function test_blocks_endpoint_clears_postnl_session_for_local_pickup(): void {
+		WC()->session->set( 'chosen_shipping_methods', array( 'pickup_location:0' ) );
+		WC()->session->set( 'postnl_delivery_fee', 2.5 );
+		WC()->session->set( 'postnl_option', 'delivery_day' );
+		WC()->session->set( 'postnl_checkout_post_data', array( 'shipping_postcode' => '6591 BA' ) );
+		WC()->session->set( POSTNL_SETTINGS_ID . '_validated_address', array( 'city' => 'Gennep' ) );
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_die_ajax_handler', array( $this, 'ajax_die_handler' ) );
+
+		$_POST['nonce'] = wp_create_nonce( 'postnl_delivery_day_nonce' );
+		$_POST['data']  = array(
+			'ship_to_different_address' => '1',
+			'shipping_country'          => 'NL',
+			'shipping_postcode'         => '6591 BA',
+			'shipping_address_1'        => 'Hoofdstraat',
+			'shipping_house_number'     => '1',
+			'shipping_city'             => 'Gennep',
+		);
+
+		ob_start();
+		try {
+			$this->make_blocks_handler()->handle_set_checkout_post_data();
+		} catch ( \Error $e ) {
+			$this->assertSame( 'wp_die', $e->getMessage() );
+		} finally {
+			ob_end_clean();
+		}
+
+		foreach ( array( 'postnl_delivery_fee', 'postnl_option', 'postnl_checkout_post_data', POSTNL_SETTINGS_ID . '_validated_address' ) as $key ) {
+			$this->assertNull( WC()->session->get( $key ), $key . ' must be cleared.' );
+		}
+	}
+
+	/**
+	 * @testdox The classic checkout saves no default PostNL delivery data on a Local pickup order.
+	 */
+	public function test_classic_default_data_skips_local_pickup(): void {
+		$posted = array( 'postnl_default_date' => '2026-11-23' );
+		$pickup = $this->make_order( 'local_pickup' );
+		$postnl = $this->make_order( 'flat_rate' );
+
+		$classic = new class() extends Delivery_Day {
+			/**
+			 * Skip hook registration.
+			 */
+			public function init_hooks() {}
+		};
+
+		$classic->save_default_data( $pickup->get_id(), $posted );
+		$classic->save_default_data( $postnl->get_id(), $posted );
+
+		$this->assertEmpty( wc_get_order( $pickup->get_id() )->get_meta( '_postnl_order_metadata' ) );
+		$this->assertNotEmpty( wc_get_order( $postnl->get_id() )->get_meta( '_postnl_order_metadata' )['frontend'] ?? array() );
+	}
+
+	/**
+	 * @testdox The Local pickup order check accepts an order ID and returns false for an ID that is not an order.
+	 */
+	public function test_local_pickup_order_check_accepts_ids(): void {
+		$order = $this->make_order( 'pickup_location' );
+
+		$this->assertTrue( Utils::is_local_pickup_order( $order->get_id() ) );
+		$this->assertFalse( Utils::is_local_pickup_order( 0 ) );
+	}
+
+	/**
 	 * Classic checkout method and whether PostNL must check the address.
 	 *
 	 * @return array

@@ -491,21 +491,31 @@ class SettingsCacheHooksTest extends IntegrationTestCase {
 			remove_action( self::SAVE_HOOK, array( $owner, 'process_admin_options' ), 10 );
 		}
 
-		// Other code loads the shipping methods before the settings screen saves.
-		WC()->shipping()->load_shipping_methods();
-		WC()->shipping()->load_shipping_methods();
+		// Main registers the method only when the base country is NL or BE at
+		// plugins_loaded, which a fresh test site (US) doesn't meet.
+		$register = static function ( $methods ) {
+			$methods['postnl'] = PostNL::class;
+			return $methods;
+		};
+		add_filter( 'woocommerce_shipping_methods', $register );
 
 		$_POST['woocommerce_postnl_environment_mode'] = 'sandbox';
 		$_POST['woocommerce_postnl_customer_num']     = '55667788';
 
 		try {
+			// Other code loads the shipping methods before the settings screen saves.
+			WC()->shipping()->load_shipping_methods();
+			WC()->shipping()->load_shipping_methods();
+
 			do_action( self::SAVE_HOOK );
 
-			$rendered = WC()->shipping()->get_shipping_methods()['postnl'];
+			$rendered = WC()->shipping()->get_shipping_methods()['postnl'] ?? null;
 
+			$this->assertInstanceOf( PostNL::class, $rendered, 'WooCommerce must have loaded the PostNL shipping method.' );
 			$this->assertSame( '55667788', get_option( 'woocommerce_postnl_settings' )['customer_num'] );
 			$this->assertSame( '55667788', $rendered->get_option( 'customer_num' ), 'The object WooCommerce renders after the save must hold the saved value.' );
 		} finally {
+			remove_filter( 'woocommerce_shipping_methods', $register );
 			WC()->shipping()->unregister_shipping_methods();
 		}
 	}

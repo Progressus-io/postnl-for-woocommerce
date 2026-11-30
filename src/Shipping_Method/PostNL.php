@@ -125,6 +125,29 @@ class PostNL extends \WC_Shipping_Flat_Rate {
 		}
 
 		$this->process_new_api_key_validation();
+		$this->refresh_rendered_settings_object();
+	}
+
+	/**
+	 * Reload the settings on the object WooCommerce renders after the save.
+	 *
+	 * The save action stays on the first settings level object, so when other
+	 * code loads the shipping methods again, WooCommerce renders a later object
+	 * that still holds the pre-save values.
+	 *
+	 * @return void
+	 */
+	protected function refresh_rendered_settings_object() {
+		if ( 0 !== $this->instance_id || ! function_exists( 'WC' ) || ! WC()->shipping() ) {
+			return;
+		}
+
+		$methods  = WC()->shipping()->get_shipping_methods();
+		$rendered = $methods[ $this->id ] ?? null;
+
+		if ( $rendered instanceof self && $rendered !== $this ) {
+			$rendered->init_settings();
+		}
 	}
 
 	/**

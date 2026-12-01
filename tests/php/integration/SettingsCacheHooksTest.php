@@ -521,6 +521,62 @@ class SettingsCacheHooksTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Ways other code can build a second settings level object before the settings save.
+	 *
+	 * @return array
+	 */
+	public static function second_object_provider(): array {
+		return array(
+			'object built before WooCommerce loads its methods' => array( 'early' ),
+			'second object registered with WooCommerce'         => array( 'registered' ),
+		);
+	}
+
+	/**
+	 * @testdox The settings object WooCommerce renders after a save holds the saved values when other code built a second settings level object.
+	 *
+	 * @dataProvider second_object_provider
+	 *
+	 * @param string $mode How the second object is built.
+	 */
+	public function test_rendered_settings_object_has_the_saved_values_after_a_second_object( string $mode ): void {
+		$this->store_settings( 'NL', array( 'customer_num' => '111' ) );
+		$this->reset_hooks();
+
+		$register = static function ( $methods ) {
+			$methods['postnl'] = PostNL::class;
+			return $methods;
+		};
+		add_filter( 'woocommerce_shipping_methods', $register );
+
+		$_POST['woocommerce_postnl_environment_mode'] = 'sandbox';
+		$_POST['woocommerce_postnl_customer_num']     = '55667788';
+
+		try {
+			if ( 'early' === $mode ) {
+				$saver = new PostNL();
+				WC()->shipping()->load_shipping_methods();
+			} else {
+				WC()->shipping()->load_shipping_methods();
+				$saver = WC()->shipping()->get_shipping_methods()['postnl'] ?? null;
+				WC()->shipping()->register_shipping_method( new PostNL() );
+			}
+
+			do_action( self::SAVE_HOOK );
+
+			$rendered = WC()->shipping()->get_shipping_methods()['postnl'] ?? null;
+
+			$this->assertInstanceOf( PostNL::class, $rendered, 'WooCommerce must have loaded the PostNL shipping method.' );
+			$this->assertNotSame( $saver, $rendered, 'The object WooCommerce renders must not be the one that saved.' );
+			$this->assertSame( '55667788', $saver->get_option( 'customer_num' ), 'The object that owns the save action must have saved.' );
+			$this->assertSame( '55667788', $rendered->get_option( 'customer_num' ), 'The object WooCommerce renders after the save must hold the saved value.' );
+		} finally {
+			remove_filter( 'woocommerce_shipping_methods', $register );
+			WC()->shipping()->unregister_shipping_methods();
+		}
+	}
+
+	/**
 	 * @testdox A zone instance save stores the PostNL instance fields when no settings level object exists.
 	 */
 	public function test_zone_instance_save_without_a_settings_level_object(): void {

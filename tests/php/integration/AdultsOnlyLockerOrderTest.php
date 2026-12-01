@@ -370,6 +370,10 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 				$this->add_simple_product_to_cart( true, true );
 				$this->add_simple_product_to_cart( false );
 				return;
+			case 'virtual_normal_then_adults_only':
+				$this->add_simple_product_to_cart( false, true );
+				$this->add_simple_product_to_cart( true );
+				return;
 			case 'variation_marked_itself':
 				$this->add_variation_to_cart( false, true );
 				return;
@@ -535,6 +539,7 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 			'normal cart, locker'                       => array( 'normal', 'ParcelMachine', false ),
 			'virtual 18+ with normal product, locker'   => array( 'virtual_adults_only_with_normal', 'ParcelMachine', false ),
 			'18+ cart, locker'                          => array( 'adults_only', 'ParcelMachine', true ),
+			'virtual product before an 18+ one, locker' => array( 'virtual_normal_then_adults_only', 'ParcelMachine', true ),
 			'variation marked 18+ itself, locker'       => array( 'variation_marked_itself', 'ParcelMachine', true ),
 			'variation of an 18+ product, locker'       => array( 'variation_of_adults_only_parent', 'ParcelMachine', true ),
 			'variation marked 18+ itself, retail point' => array( 'variation_marked_itself', 'Pickup', false ),

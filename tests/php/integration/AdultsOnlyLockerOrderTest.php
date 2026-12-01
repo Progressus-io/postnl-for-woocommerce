@@ -5,7 +5,8 @@
  * The pickup lookup leaves lockers out for an 18+ cart, but a locker chosen
  * earlier can still arrive with the order: the blocks checkout restores it from
  * sessionStorage, and a classic checkout page opened before the 18+ product was
- * added still posts it. The order must not keep a parcel locker either way.
+ * added still posts it. Both checkouts must refuse that locker with the pickup
+ * notice, and accept a retail point or a locker for a cart that ships no 18+ product.
  *
  * @package PostNLWooCommerce\Tests\Integration
  */
@@ -14,6 +15,12 @@ declare( strict_types = 1 );
 
 namespace PostNLWooCommerce\Tests\Integration;
 
+use Automattic\WooCommerce\StoreApi\Schemas\ExtendSchema;
+use Automattic\WooCommerce\StoreApi\Schemas\V1\CheckoutSchema;
+use Automattic\WooCommerce\StoreApi\StoreApi;
+use PostNLWooCommerce\Checkout_Blocks\Extend_Block_Core;
+use PostNLWooCommerce\Checkout_Blocks\Extend_Store_Endpoint;
+use PostNLWooCommerce\Frontend\Dropoff_Points;
 use PostNLWooCommerce\Product\Single;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
@@ -66,6 +73,13 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 	private $zone;
 
 	/**
+	 * Checkout handlers this test hooks in, removed again in tearDown().
+	 *
+	 * @var object[]
+	 */
+	private $hooked_handlers = array();
+
+	/**
 	 * Set up an NL store with pickup points, a flat rate and bank transfer.
 	 */
 	protected function setUp(): void {
@@ -115,6 +129,54 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 		add_filter( 'wp_die_ajax_handler', array( $this, 'get_die_handler' ) );
 		// The order emails have nowhere to go in the test container.
 		add_filter( 'pre_wp_mail', '__return_false' );
+
+		$this->hook_checkout_handlers();
+	}
+
+	/**
+	 * Hook in the classic and blocks checkout handlers.
+	 *
+	 * The plugin only loads them for an NL or BE base country, which the test
+	 * site may not have at boot, so the result must not depend on another test
+	 * having loaded them first.
+	 */
+	private function hook_checkout_handlers(): void {
+		$this->hooked_handlers[] = new Dropoff_Points();
+		$this->hooked_handlers[] = new Extend_Block_Core();
+
+		try {
+			StoreApi::container()->get( ExtendSchema::class )->register_endpoint_data(
+				array(
+					'endpoint'        => CheckoutSchema::IDENTIFIER,
+					'namespace'       => Extend_Store_Endpoint::IDENTIFIER,
+					'schema_callback' => array( Extend_Store_Endpoint::class, 'extend_checkout_schema' ),
+					'schema_type'     => ARRAY_A,
+				)
+			);
+		} catch ( \Exception $e ) {
+			// Already registered by the plugin or an earlier test.
+			unset( $e );
+		}
+	}
+
+	/**
+	 * Remove every hook the handlers from hook_checkout_handlers() added.
+	 */
+	private function unhook_checkout_handlers(): void {
+		global $wp_filter;
+
+		foreach ( $wp_filter as $hook_name => $hook ) {
+			foreach ( $hook->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					$function = $callback['function'];
+					if ( is_array( $function ) && in_array( $function[0], $this->hooked_handlers, true ) ) {
+						remove_filter( $hook_name, $function, $priority );
+					}
+				}
+			}
+		}
+
+		$this->hooked_handlers = array();
 	}
 
 	/**
@@ -125,6 +187,7 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 		remove_filter( 'wp_die_ajax_handler', array( $this, 'get_die_handler' ) );
 		remove_filter( 'pre_wp_mail', '__return_false' );
 		remove_filter( 'wp_doing_ajax', '__return_true' );
+		$this->unhook_checkout_handlers();
 
 		$_POST    = $this->orig_post;
 		$_REQUEST = $this->orig_request;
@@ -169,20 +232,6 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 		return static function () {
 			throw new \Error( 'wp_die' );
 		};
-	}
-
-	/**
-	 * Put a shippable 18+ product in the cart.
-	 */
-	private function add_adults_only_product_to_cart(): void {
-		$product = new \WC_Product_Simple();
-		$product->set_name( 'Whisky' );
-		$product->set_regular_price( '10' );
-		$product->set_status( 'publish' );
-		$product->update_meta_data( Single::ADULTS_ONLY_FIELD, 'yes' );
-		$this->post_ids[] = $product->save();
-
-		$this->assertNotFalse( WC()->cart->add_to_cart( $product->get_id() ), 'The product must be in the cart.' );
 	}
 
 	/**
@@ -247,11 +296,120 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * @testdox A blocks checkout order with an 18+ product doesn't keep a parcel locker chosen earlier.
+	 * Put a simple product in the cart.
+	 *
+	 * @param bool $adults_only Whether the product is marked as 18+.
+	 * @param bool $is_virtual  Whether the product is virtual, so it never ships.
 	 */
-	public function test_blocks_order_with_adults_only_product_keeps_no_parcel_locker(): void {
-		$this->add_adults_only_product_to_cart();
+	private function add_simple_product_to_cart( bool $adults_only, bool $is_virtual = false ): void {
+		$product = new \WC_Product_Simple();
+		$product->set_name( $adults_only ? 'Whisky' : 'Mug' );
+		$product->set_regular_price( '10' );
+		$product->set_status( 'publish' );
+		$product->set_virtual( $is_virtual );
+		if ( $adults_only ) {
+			$product->update_meta_data( Single::ADULTS_ONLY_FIELD, 'yes' );
+		}
+		$this->post_ids[] = $product->save();
 
+		$this->assertNotFalse( WC()->cart->add_to_cart( $product->get_id() ), 'The product must be in the cart.' );
+	}
+
+	/**
+	 * Put one variation of a variable product in the cart.
+	 *
+	 * @param bool $parent_adults_only    Whether the parent product is marked as 18+.
+	 * @param bool $variation_adults_only Whether the variation itself is marked as 18+.
+	 */
+	private function add_variation_to_cart( bool $parent_adults_only, bool $variation_adults_only ): void {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'Size' );
+		$attribute->set_options( array( 'Large' ) );
+		$attribute->set_variation( true );
+
+		$parent = new \WC_Product_Variable();
+		$parent->set_name( 'Wine' );
+		$parent->set_status( 'publish' );
+		$parent->set_attributes( array( $attribute ) );
+		if ( $parent_adults_only ) {
+			$parent->update_meta_data( Single::ADULTS_ONLY_FIELD, 'yes' );
+		}
+		$this->post_ids[] = $parent->save();
+
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation->set_attributes( array( 'size' => 'Large' ) );
+		$variation->set_regular_price( '12' );
+		$variation->set_status( 'publish' );
+		if ( $variation_adults_only ) {
+			$variation->update_meta_data( Single::ADULTS_ONLY_FIELD, 'yes' );
+		}
+		$this->post_ids[] = $variation->save();
+		\WC_Product_Variable::sync( $parent->get_id() );
+
+		$this->assertNotFalse(
+			WC()->cart->add_to_cart( $parent->get_id(), 1, $variation->get_id(), array( 'attribute_size' => 'Large' ) ),
+			'The variation must be in the cart.'
+		);
+	}
+
+	/**
+	 * Fill the cart for a named case.
+	 *
+	 * @param string $cart Cart case name.
+	 */
+	private function fill_cart( string $cart ): void {
+		switch ( $cart ) {
+			case 'adults_only':
+				$this->add_simple_product_to_cart( true );
+				return;
+			case 'normal':
+				$this->add_simple_product_to_cart( false );
+				return;
+			case 'virtual_adults_only_with_normal':
+				$this->add_simple_product_to_cart( true, true );
+				$this->add_simple_product_to_cart( false );
+				return;
+			case 'variation_marked_itself':
+				$this->add_variation_to_cart( false, true );
+				return;
+			case 'variation_of_adults_only_parent':
+				$this->add_variation_to_cart( true, false );
+				return;
+		}
+
+		$this->fail( 'Unknown cart case: ' . $cart );
+	}
+
+	/**
+	 * The pickup point a customer picked, as the blocks dropoff block sends it.
+	 *
+	 * @param string $type Pickup point type: Pickup for a retail point, ParcelMachine for a locker.
+	 *
+	 * @return array<string, string>
+	 */
+	private function pickup_extension_data( string $type ): array {
+		$data = $this->locker_extension_data();
+
+		if ( 'Pickup' === $type ) {
+			$data['dropoffPoints']               = '176227';
+			$data['dropoffPointsAddressCompany'] = 'Primera';
+			$data['dropoffPointsType']           = 'Pickup';
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Place a blocks checkout order with a pickup point.
+	 *
+	 * Any refusal other than the locker rule fails the test.
+	 *
+	 * @param string $type Pickup point type.
+	 *
+	 * @return array{refused: bool, order_id: int, detail: string}
+	 */
+	private function place_blocks_order( string $type ): array {
 		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
 		$request->set_header( 'Content-Type', 'application/json' );
 		$request->set_body(
@@ -260,55 +418,73 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 					'billing_address'  => $this->address(),
 					'shipping_address' => $this->address(),
 					'payment_method'   => 'bacs',
-					'extensions'       => array( 'postnl' => $this->locker_extension_data() ),
+					'extensions'       => array( 'postnl' => $this->pickup_extension_data( $type ) ),
 				)
 			)
 		);
 
 		$response = rest_do_request( $request );
-		$data     = $response->get_data();
+		$data     = (array) $response->get_data();
+		$detail   = $response->get_status() . ' ' . wp_json_encode( $data );
 
-		if ( ! empty( $data['order_id'] ) ) {
+		foreach ( wc_get_orders( array( 'status' => 'checkout-draft', 'return' => 'ids', 'limit' => -1 ) ) as $draft_id ) {
+			$this->post_ids[] = (int) $draft_id;
+		}
+
+		if ( 200 === $response->get_status() && ! empty( $data['order_id'] ) ) {
 			$this->post_ids[] = (int) $data['order_id'];
+
+			return array(
+				'refused'  => false,
+				'order_id' => (int) $data['order_id'],
+				'detail'   => $detail,
+			);
 		}
 
-		if ( 200 !== $response->get_status() ) {
-			$this->assertGreaterThanOrEqual( 400, $response->get_status(), 'The checkout must refuse the locker, not fail in another way: ' . wp_json_encode( $data ) );
-			return;
-		}
+		$this->assertSame( 400, $response->get_status(), 'Only the locker rule may stop this order: ' . $detail );
+		$this->assertSame( 'postnl_adults_only_parcel_locker', $data['code'] ?? '', 'Only the locker rule may stop this order: ' . $detail );
+		$this->assertStringContainsString( '18+ products. Please choose another pickup point.', (string) ( $data['message'] ?? '' ) );
 
-		$this->assertNotSame( 'ParcelMachine', $this->saved_pickup_type( (int) $data['order_id'] ), 'A parcel locker cannot take an 18+ parcel.' );
+		return array(
+			'refused'  => true,
+			'order_id' => 0,
+			'detail'   => $detail,
+		);
 	}
 
 	/**
-	 * @testdox A classic checkout order with an 18+ product doesn't keep a parcel locker posted from a page opened earlier.
+	 * Place a classic checkout order with a pickup point.
+	 *
+	 * Any refusal other than the locker rule fails the test.
+	 *
+	 * @param string $type Pickup point type.
+	 *
+	 * @return array{refused: bool, order_id: int, detail: string}
 	 */
-	public function test_classic_order_with_adults_only_product_keeps_no_parcel_locker(): void {
-		$this->add_adults_only_product_to_cart();
-
+	private function place_classic_order( string $type ): array {
 		$address = $this->address();
 		$_POST   = array(
-			'billing_first_name'                       => $address['first_name'],
-			'billing_last_name'                        => $address['last_name'],
-			'billing_address_1'                        => $address['address_1'],
-			'billing_city'                             => $address['city'],
-			'billing_postcode'                         => $address['postcode'],
-			'billing_country'                          => $address['country'],
-			'billing_email'                            => $address['email'],
-			'billing_phone'                            => $address['phone'],
-			'shipping_method'                          => array( 'flat_rate:' . $this->flat_rate_instance_id() ),
-			'payment_method'                           => 'bacs',
-			'woocommerce-process-checkout-nonce'       => wp_create_nonce( 'woocommerce-process_checkout' ),
-			'postnl_option'                            => 'dropoff_points',
-			'postnl_dropoff_points'                    => '-409465',
-			'postnl_dropoff_points_type'               => 'ParcelMachine',
-			'postnl_dropoff_points_address_company'    => 'Pakketautomaat',
-			'postnl_dropoff_points_address_address_1'  => 'Weena',
-			'postnl_dropoff_points_address_address_2'  => '691',
-			'postnl_dropoff_points_address_city'       => 'ROTTERDAM',
-			'postnl_dropoff_points_address_postcode'   => '3013AM',
-			'postnl_dropoff_points_address_country'    => 'NL',
-			'postnl_dropoff_points_date'               => '27-11-2026',
+			'billing_first_name'                      => $address['first_name'],
+			'billing_last_name'                       => $address['last_name'],
+			'billing_address_1'                       => $address['address_1'],
+			'billing_city'                            => $address['city'],
+			'billing_postcode'                        => $address['postcode'],
+			'billing_country'                         => $address['country'],
+			'billing_email'                           => $address['email'],
+			'billing_phone'                           => $address['phone'],
+			'shipping_method'                         => array( 'flat_rate:' . $this->flat_rate_instance_id() ),
+			'payment_method'                          => 'bacs',
+			'woocommerce-process-checkout-nonce'      => wp_create_nonce( 'woocommerce-process_checkout' ),
+			'postnl_option'                           => 'dropoff_points',
+			'postnl_dropoff_points'                   => 'Pickup' === $type ? '176227' : '-409465',
+			'postnl_dropoff_points_type'              => $type,
+			'postnl_dropoff_points_address_company'   => 'Pickup' === $type ? 'Primera' : 'Pakketautomaat',
+			'postnl_dropoff_points_address_address_1' => 'Weena',
+			'postnl_dropoff_points_address_address_2' => '691',
+			'postnl_dropoff_points_address_city'      => 'ROTTERDAM',
+			'postnl_dropoff_points_address_postcode'  => '3013AM',
+			'postnl_dropoff_points_address_country'   => 'NL',
+			'postnl_dropoff_points_date'              => '27-11-2026',
 		);
 		$_REQUEST = $_POST;
 
@@ -326,16 +502,80 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 		$result = json_decode( $output, true );
 		$this->assertIsArray( $result, 'The classic checkout must answer with JSON: ' . $output );
 
-		if ( 'success' !== ( $result['result'] ?? '' ) ) {
-			$this->assertSame( 'failure', $result['result'] ?? '' );
+		if ( 'success' === ( $result['result'] ?? '' ) ) {
+			preg_match( '/order-received\/(\d+)/', (string) $result['redirect'], $matches );
+			$this->assertNotEmpty( $matches, 'The order must be created: ' . $output );
+			$this->post_ids[] = (int) $matches[1];
+
+			return array(
+				'refused'  => false,
+				'order_id' => (int) $matches[1],
+				'detail'   => $output,
+			);
+		}
+
+		$this->assertSame( 'failure', $result['result'] ?? '', $output );
+		$this->assertStringContainsString( '18+ products. Please choose another pickup point.', (string) ( $result['messages'] ?? '' ), 'Only the locker rule may stop this order: ' . $output );
+
+		return array(
+			'refused'  => true,
+			'order_id' => 0,
+			'detail'   => $output,
+		);
+	}
+
+	/**
+	 * Checkout, cart, pickup type and whether the order must be refused.
+	 *
+	 * @return array<string, array{0: string, 1: string, 2: string, 3: bool}>
+	 */
+	public static function pickup_order_provider(): array {
+		$cases = array(
+			'18+ cart, retail point'                    => array( 'adults_only', 'Pickup', false ),
+			'normal cart, locker'                       => array( 'normal', 'ParcelMachine', false ),
+			'virtual 18+ with normal product, locker'   => array( 'virtual_adults_only_with_normal', 'ParcelMachine', false ),
+			'18+ cart, locker'                          => array( 'adults_only', 'ParcelMachine', true ),
+			'variation marked 18+ itself, locker'       => array( 'variation_marked_itself', 'ParcelMachine', true ),
+			'variation of an 18+ product, locker'       => array( 'variation_of_adults_only_parent', 'ParcelMachine', true ),
+			'variation marked 18+ itself, retail point' => array( 'variation_marked_itself', 'Pickup', false ),
+		);
+
+		$provider = array();
+		foreach ( array( 'blocks', 'classic' ) as $checkout ) {
+			foreach ( $cases as $name => $case ) {
+				$provider[ $checkout . ': ' . $name ] = array_merge( array( $checkout ), $case );
+			}
+		}
+
+		return $provider;
+	}
+
+	/**
+	 * @dataProvider pickup_order_provider
+	 * @testdox An order is refused only for a parcel locker with a cart that ships an 18+ product.
+	 *
+	 * @param string $checkout       Checkout: blocks or classic.
+	 * @param string $cart           Cart case name.
+	 * @param string $type           Pickup point type posted with the order.
+	 * @param bool   $expect_refused Whether the order must be refused.
+	 */
+	public function test_order_refuses_only_a_parcel_locker_for_an_adults_only_cart( string $checkout, string $cart, string $type, bool $expect_refused ): void {
+		$this->fill_cart( $cart );
+
+		$result = 'blocks' === $checkout ? $this->place_blocks_order( $type ) : $this->place_classic_order( $type );
+
+		$this->assertSame( $expect_refused, $result['refused'], $result['detail'] );
+
+		if ( $expect_refused ) {
+			foreach ( $this->post_ids as $post_id ) {
+				if ( wc_get_order( $post_id ) ) {
+					$this->assertNotSame( 'ParcelMachine', $this->saved_pickup_type( $post_id ), 'A refused order must not keep the locker.' );
+				}
+			}
 			return;
 		}
 
-		$this->assertMatchesRegularExpression( '/order-received\/(\d+)/', (string) $result['redirect'] );
-		preg_match( '/order-received\/(\d+)/', (string) $result['redirect'], $matches );
-		$this->post_ids[] = (int) $matches[1];
-
-		$this->assertNotSame( 'ParcelMachine', $this->saved_pickup_type( (int) $matches[1] ), 'A parcel locker cannot take an 18+ parcel.' );
+		$this->assertSame( $type, $this->saved_pickup_type( $result['order_id'] ), 'An allowed pickup point must be saved with the order.' );
 	}
 
 	/**

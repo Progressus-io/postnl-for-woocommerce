@@ -1,6 +1,6 @@
 *** PostNL for WooCommerce ***
 
-= 5.9.14 (2026-xx-xx) =
+= 5.9.14 (2026-12-02) =
 * Fix: Belgian stores now get delivery options in the Delivery tab.
 * Fix: Local pickup orders no longer get PostNL delivery options, a PostNL product, a label or the Label & Tracking box.
 * Tweak: "Default Shipping Pickup" now defaults to Standard Shipping instead of ID Check (18+). Stores that already saved a value keep it.

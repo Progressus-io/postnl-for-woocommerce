@@ -507,6 +507,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 
 		WC()->session->set( 'chosen_shipping_methods', array( 'pickup_location:0' ) );
 		$handler->postnl_validate_address_in_cart( new \WP_Error(), WC()->cart );
+		$this->assertTrue( (bool) WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker', false ), 'Local pickup must keep the marker.' );
 
 		// After the switch back, the container's lookup checks the corrected address.
 		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
@@ -553,6 +554,155 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 
 		$this->assertFalse( $errors->has_errors(), 'A BE address must not get the NL address error.' );
 		$this->assertNull( WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker' ), 'The non-NL branch must clear the marker.' );
+	}
+
+	/**
+	 * Answer every PostNL API request except the postcode check with one delivery option.
+	 *
+	 * @param false|array $preempt Short-circuit value.
+	 * @param array       $args    Request arguments.
+	 * @param string      $url     Request URL.
+	 *
+	 * @return false|array
+	 */
+	public function fake_delivery_options( $preempt, $args, $url ) {
+		if ( false === strpos( $url, 'postnl.nl' ) || false !== strpos( $url, 'postalcodecheck' ) ) {
+			return $preempt;
+		}
+
+		return array(
+			'headers'  => array(),
+			'body'     => wp_json_encode(
+				array(
+					'DeliveryOptions' => array(
+						array(
+							'DeliveryDate' => gmdate( 'd-m-Y', strtotime( '+2 days' ) ),
+							'Timeframe'    => array(
+								array(
+									'From'    => '08:30:00',
+									'To'      => '12:00:00',
+									'Options' => array( 'Daytime' ),
+								),
+							),
+						),
+					),
+					'PickupOptions'   => array(),
+				)
+			),
+			'response' => array(
+				'code'    => 200,
+				'message' => 'OK',
+			),
+			'cookies'  => array(),
+			'filename' => null,
+		);
+	}
+
+	/**
+	 * Send the container's lookup to the blocks endpoint.
+	 *
+	 * @param string $house_number House number of the NL delivery address.
+	 */
+	private function run_blocks_lookup( string $house_number ): void {
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_die_ajax_handler', array( $this, 'ajax_die_handler' ) );
+
+		$_POST['nonce'] = wp_create_nonce( 'postnl_delivery_day_nonce' );
+		$_POST['data']  = array(
+			'ship_to_different_address' => '1',
+			'shipping_country'          => 'NL',
+			'shipping_postcode'         => '6591 BA',
+			'shipping_address_1'        => 'Kerkstraat ' . $house_number,
+			'shipping_house_number'     => $house_number,
+			'shipping_city'             => 'Gennep',
+		);
+
+		ob_start();
+		try {
+			$this->make_blocks_handler()->handle_set_checkout_post_data();
+		} catch ( \Error $e ) {
+			$this->assertSame( 'wp_die', $e->getMessage() );
+		} finally {
+			ob_end_clean();
+		}
+	}
+
+	/**
+	 * Whether the Store API cart check reports the invalid address.
+	 *
+	 * @return bool
+	 */
+	private function store_api_reports_invalid_address(): bool {
+		$handler = $this->make_blocks_handler();
+		add_action( 'woocommerce_store_api_cart_errors', array( $handler, 'postnl_validate_address_in_cart' ), 10, 2 );
+
+		try {
+			$errors = ( new \Automattic\WooCommerce\StoreApi\Utilities\CartController() )->get_cart_errors();
+		} finally {
+			remove_action( 'woocommerce_store_api_cart_errors', array( $handler, 'postnl_validate_address_in_cart' ), 10 );
+		}
+
+		return in_array( 'invalid_address', $errors->get_error_codes(), true );
+	}
+
+	/**
+	 * @testdox Blocks checkout keeps a rejected address through a Local pickup order and checks it again on the next checkout's first lookup.
+	 */
+	public function test_blocks_next_lookup_rechecks_an_address_kept_through_a_local_pickup_order(): void {
+		Settings::get_instance()->settings['validate_nl_address'] = 'yes';
+		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+		add_filter( 'pre_http_request', array( $this, 'fake_delivery_options' ), 20, 3 );
+
+		try {
+			$this->run_blocks_lookup( '999' );
+			$this->assertTrue( (bool) WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker', false ), 'The lookup must mark the rejected address.' );
+
+			WC()->session->set( 'chosen_shipping_methods', array( 'pickup_location:0' ) );
+			$this->assertFalse( $this->store_api_reports_invalid_address(), 'The Local pickup order must go through.' );
+
+			// Placing the order empties the cart but keeps the WooCommerce session, marker included.
+			WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+			$this->assertTrue( $this->store_api_reports_invalid_address(), 'The kept marker blocks a PostNL order until the address is checked again.' );
+
+			// The container looks up the address on load; this time PostNL accepts it.
+			add_filter( 'pre_http_request', array( $this, 'fake_accepted_postcode' ), 30, 3 );
+			$this->run_blocks_lookup( '9' );
+
+			$this->assertNull( WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker' ), 'The accepted address must clear the kept marker.' );
+			$this->assertFalse( $this->store_api_reports_invalid_address(), 'The PostNL order with the accepted address must go through.' );
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'fake_accepted_postcode' ), 30 );
+			remove_filter( 'pre_http_request', array( $this, 'fake_delivery_options' ), 20 );
+			Utils::clear_postnl_checkout_session();
+		}
+	}
+
+	/**
+	 * @testdox Blocks checkout marks a rejected address again on the lookup after the switch back, when a lookup that landed on Local pickup cleared it.
+	 */
+	public function test_blocks_lookup_after_switch_back_marks_an_address_cleared_on_local_pickup_again(): void {
+		Settings::get_instance()->settings['validate_nl_address'] = 'yes';
+		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+		add_filter( 'pre_http_request', array( $this, 'fake_delivery_options' ), 20, 3 );
+
+		try {
+			$this->run_blocks_lookup( '999' );
+			$this->assertTrue( (bool) WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker', false ), 'The lookup must mark the rejected address.' );
+
+			// A lookup still in flight when the shopper picks Local pickup lands on the Pickup branch.
+			WC()->session->set( 'chosen_shipping_methods', array( 'pickup_location:0' ) );
+			$this->run_blocks_lookup( '999' );
+
+			// Back on delivery, the container looks the same address up again.
+			WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+			$this->run_blocks_lookup( '999' );
+
+			$this->assertTrue( (bool) WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker', false ), 'The lookup after the switch back must mark the address again.' );
+			$this->assertTrue( $this->store_api_reports_invalid_address(), 'The rejected address must block the PostNL order again.' );
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'fake_delivery_options' ), 20 );
+			Utils::clear_postnl_checkout_session();
+		}
 	}
 
 	/**

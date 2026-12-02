@@ -1,0 +1,204 @@
+/**
+ * PostNL Container Block: shipping method gate
+ *
+ * Renders the container with a mocked cart store to check what happens when the
+ * shopper picks a shipping method PostNL is or isn't linked to.
+ */
+
+import { render, act } from '@testing-library/react';
+import axios from 'axios';
+import { getSetting } from '@woocommerce/settings';
+import { useSelect, useDispatch } from '@wordpress/data';
+import { Block } from '../../client/checkout/postnl-container/block';
+
+jest.mock( 'axios' );
+jest.mock( '@wordpress/components', () => ( { Spinner: () => null } ) );
+jest.mock( '../../client/checkout/postnl-delivery-day/block', () => ( {
+	Block: () => null,
+} ) );
+jest.mock( '../../client/checkout/postnl-dropoff-points/block', () => ( {
+	Block: () => null,
+} ) );
+jest.mock( '../../client/utils/session-manager', () => ( {
+	clearSessionData: jest.fn(),
+} ) );
+
+const LINKED = 'flat_rate:1';
+const UNLINKED = 'free_shipping:2';
+
+const postnlData = {
+	letterbox: false,
+	delivery_day_fee: 0,
+	pickup_fee: 0,
+	is_pickup_points_enabled: true,
+	is_nl_address_enabled: true,
+	ajax_url: '/wp-admin/admin-ajax.php',
+	nonce: 'test-nonce',
+	supported_countries: [ 'NL', 'BE' ],
+	supported_shipping_methods: [ 'flat_rate', 'postnl' ],
+};
+
+const cart = {
+	rateId: LINKED,
+	address: null,
+};
+
+/**
+ * Build a shipping address object, a new object on every call like a cart store refresh.
+ *
+ * @return {Object} Shipping address.
+ */
+function makeAddress() {
+	return {
+		country: 'NL',
+		postcode: '6591 BA',
+		address_1: 'Hoofdstraat',
+		city: 'Teststad',
+		'postnl/house_number': '1',
+	};
+}
+
+/**
+ * Mocked cart and checkout store selectors reading the shared cart state.
+ *
+ * @return {Object} Selectors.
+ */
+function mockSelect() {
+	return {
+		getCartData: () => ( {
+			shippingRates: [
+				{
+					shipping_rates: [ LINKED, UNLINKED ].map( ( id ) => ( {
+						rate_id: id,
+						selected: id === cart.rateId,
+						price: '500',
+						currency_minor_unit: 2,
+					} ) ),
+				},
+			],
+		} ),
+		getCartTotals: () => ( { shipping_total: '500' } ),
+		getCustomerData: () => ( { shippingAddress: cart.address } ),
+		isComplete: () => false,
+	};
+}
+
+/**
+ * Let the 1500 ms lookup debounce run and settle the lookup promise.
+ */
+async function runLookupDebounce() {
+	await act( async () => {
+		jest.advanceTimersByTime( 1600 );
+	} );
+	await act( async () => {
+		await Promise.resolve();
+	} );
+}
+
+describe( 'PostNL Container Block - shipping method gate', () => {
+	const checkoutExtensionData = { setExtensionData: jest.fn() };
+	const dispatchers = {
+		setShippingAddress: jest.fn(),
+		updateCustomerData: jest.fn(),
+	};
+
+	beforeEach( () => {
+		jest.useFakeTimers();
+		cart.rateId = LINKED;
+		cart.address = makeAddress();
+
+		getSetting.mockImplementation( ( key, fallback ) =>
+			'postnl-for-woocommerce-blocks_data' === key ? postnlData : fallback
+		);
+		useSelect.mockImplementation( ( callback ) => callback( mockSelect ) );
+		useDispatch.mockReturnValue( dispatchers );
+		axios.post.mockResolvedValue( {
+			data: {
+				success: true,
+				data: {
+					show_container: true,
+					delivery_options: testUtils.createMockDeliveryOptions( 1 ),
+					dropoff_options: [],
+					is_delivery_days_enabled: true,
+					validated_address: null,
+				},
+			},
+		} );
+	} );
+
+	afterEach( () => {
+		jest.useRealTimers();
+	} );
+
+	/**
+	 * Render the container block.
+	 *
+	 * @return {Object} Render result.
+	 */
+	function renderBlock() {
+		return render(
+			<Block checkoutExtensionData={ checkoutExtensionData } />
+		);
+	}
+
+	it( 'looks up and shows the options for a linked method', async () => {
+		const { container } = renderBlock();
+		await runLookupDebounce();
+
+		expect( axios.post ).toHaveBeenCalledTimes( 1 );
+		expect(
+			container.querySelector( '.postnl_checkout_tab_list' )
+		).not.toBeNull();
+	} );
+
+	it( 'skips the lookup and shows nothing for an unlinked method', async () => {
+		cart.rateId = UNLINKED;
+
+		const { container } = renderBlock();
+		await runLookupDebounce();
+
+		expect( axios.post ).not.toHaveBeenCalled();
+		expect(
+			container.querySelector( '.postnl_checkout_tab_list' )
+		).toBeNull();
+		expect(
+			window.wc.blocksCheckout.extensionCartUpdate
+		).toHaveBeenCalledWith( {
+			namespace: 'postnl',
+			data: { action: 'clear_delivery_fee' },
+		} );
+	} );
+
+	it( 'hides the options when the shopper switches to an unlinked method', async () => {
+		const { container, rerender } = renderBlock();
+		await runLookupDebounce();
+		expect(
+			container.querySelector( '.postnl_checkout_tab_list' )
+		).not.toBeNull();
+
+		cart.rateId = UNLINKED;
+		rerender( <Block checkoutExtensionData={ checkoutExtensionData } /> );
+		await runLookupDebounce();
+
+		expect(
+			container.querySelector( '.postnl_checkout_tab_list' )
+		).toBeNull();
+		expect( axios.post ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'looks up again when the shopper switches back to a linked method', async () => {
+		cart.rateId = UNLINKED;
+		const { container, rerender } = renderBlock();
+		await runLookupDebounce();
+		expect( axios.post ).not.toHaveBeenCalled();
+
+		cart.rateId = LINKED;
+		rerender( <Block checkoutExtensionData={ checkoutExtensionData } /> );
+		await runLookupDebounce();
+
+		expect( axios.post ).toHaveBeenCalledTimes( 1 );
+		expect(
+			container.querySelector( '.postnl_checkout_tab_list' )
+		).not.toBeNull();
+	} );
+} );

@@ -1,0 +1,498 @@
+<?php
+/**
+ * Integration tests for the blocks checkout gate on shipping methods PostNL is not linked to.
+ *
+ * @package PostNLWooCommerce\Tests\Integration
+ */
+
+declare( strict_types = 1 );
+
+namespace PostNLWooCommerce\Tests\Integration;
+
+use PostNLWooCommerce\Checkout_Blocks\Blocks_Integration;
+use PostNLWooCommerce\Checkout_Blocks\Extend_Block_Core;
+use PostNLWooCommerce\Frontend\Container;
+use PostNLWooCommerce\Shipping_Method\Fill_In_With_PostNL_Settings;
+use PostNLWooCommerce\Shipping_Method\Settings;
+use PostNLWooCommerce\Tests\IntegrationTestCase;
+use function PostNLWooCommerce\postnl;
+
+/**
+ * Covers the order save, the delivery options endpoint and the script data.
+ */
+class BlocksShippingMethodGateTest extends IntegrationTestCase {
+
+	/**
+	 * Message the endpoint sends when the chosen method is not linked.
+	 */
+	const GATE_MESSAGE = 'Chosen shipping method is not linked to PostNL.';
+
+	/**
+	 * Backup of the settings singleton's loaded option array.
+	 *
+	 * @var array
+	 */
+	private $orig_settings = array();
+
+	/**
+	 * Backup of the plugin's shipping settings instance option array.
+	 *
+	 * @var array
+	 */
+	private $orig_main_settings = array();
+
+	/**
+	 * Backup of the store options this test overrides.
+	 *
+	 * @var array
+	 */
+	private $orig_options = array();
+
+	/**
+	 * Orders created by the test.
+	 *
+	 * @var int[]
+	 */
+	private $order_ids = array();
+
+	/**
+	 * Product created by the test.
+	 *
+	 * @var int
+	 */
+	private $product_id = 0;
+
+	/**
+	 * Shipping zone created by the test.
+	 *
+	 * @var \WC_Shipping_Zone|null
+	 */
+	private $zone = null;
+
+	/**
+	 * Instance ids of the zone's flat rate and free shipping methods.
+	 *
+	 * @var array{flat_rate:int, free_shipping:int}
+	 */
+	private $instances = array(
+		'flat_rate'     => 0,
+		'free_shipping' => 0,
+	);
+
+	/**
+	 * Number of HTTP requests sent to the PostNL API during the test.
+	 *
+	 * @var int
+	 */
+	private $api_calls = 0;
+
+	/**
+	 * Prepare an NL store, a cart session and a faked PostNL API.
+	 */
+	protected function setUp(): void {
+		parent::setUp();
+
+		$store_options = array(
+			'woocommerce_default_country' => 'NL',
+			'woocommerce_store_address'   => 'Hoofdstraat 1',
+			'woocommerce_store_city'      => 'Amsterdam',
+			'woocommerce_store_postcode'  => '1011 AB',
+		);
+
+		foreach ( $store_options as $option => $value ) {
+			$this->orig_options[ $option ] = get_option( $option );
+			update_option( $option, $value );
+		}
+
+		if ( null === WC()->cart ) {
+			wc_load_cart();
+		}
+
+		$settings            = Settings::get_instance();
+		$this->orig_settings = $settings->settings;
+
+		$settings->settings['api_keys']                   = 'test-key';
+		$settings->settings['environment_mode']           = 'sandbox';
+		$settings->settings['cut_off_time']               = '18:00';
+		$settings->settings['enable_delivery_days']       = 'yes';
+		$settings->settings['enable_pickup_points']       = 'yes';
+		$settings->settings['validate_nl_address']        = 'no';
+		$settings->settings['reorder_nl_address']         = 'no';
+		$settings->settings['supported_shipping_methods'] = array( 'flat_rate' );
+		$settings->settings['enable_logging']             = 'no';
+
+		$main_settings            = postnl()->get_shipping_settings();
+		$this->orig_main_settings = $main_settings->settings;
+
+		$main_settings->settings['supported_shipping_methods'] = array( 'flat_rate' );
+
+		$this->clear_lookup_failure_throttle();
+		add_filter( 'pre_http_request', array( $this, 'fake_postnl_api' ), 10, 3 );
+	}
+
+	/**
+	 * Restore global state and delete the fixtures.
+	 */
+	protected function tearDown(): void {
+		remove_filter( 'pre_http_request', array( $this, 'fake_postnl_api' ), 10 );
+		remove_filter( 'wp_doing_ajax', '__return_true' );
+		remove_filter( 'wp_die_ajax_handler', array( $this, 'ajax_die_handler' ) );
+		unset( $_REQUEST['post_data'], $_POST['nonce'], $_POST['data'] );
+
+		foreach ( $this->order_ids as $order_id ) {
+			$order = wc_get_order( $order_id );
+			if ( $order ) {
+				$order->delete( true );
+			}
+		}
+
+		if ( null !== WC()->cart ) {
+			WC()->cart->empty_cart();
+		}
+
+		if ( $this->product_id ) {
+			wp_delete_post( $this->product_id, true );
+		}
+
+		if ( null !== $this->zone ) {
+			$this->zone->delete();
+			\WC_Cache_Helper::get_transient_version( 'shipping', true );
+		}
+
+		if ( WC()->session ) {
+			WC()->session->set( 'chosen_shipping_methods', null );
+			WC()->session->set( 'postnl_delivery_type', null );
+			WC()->session->set( 'postnl_delivery_fee', null );
+		}
+
+		Settings::get_instance()->settings        = $this->orig_settings;
+		postnl()->get_shipping_settings()->settings = $this->orig_main_settings;
+
+		foreach ( $this->orig_options as $option => $value ) {
+			update_option( $option, $value );
+		}
+
+		parent::tearDown();
+	}
+
+	/**
+	 * Answer PostNL API requests with no options, without reaching the network.
+	 *
+	 * @param false|array $preempt Short-circuit value.
+	 * @param array       $args    Request arguments.
+	 * @param string      $url     Request URL.
+	 *
+	 * @return false|array
+	 */
+	public function fake_postnl_api( $preempt, $args, $url ) {
+		if ( false === strpos( $url, 'postnl.nl' ) ) {
+			return $preempt;
+		}
+
+		++$this->api_calls;
+
+		return array(
+			'headers'  => array(),
+			'body'     => wp_json_encode(
+				array(
+					'DeliveryOptions' => array(),
+					'PickupOptions'   => array(),
+				)
+			),
+			'response' => array(
+				'code'    => 200,
+				'message' => 'OK',
+			),
+			'cookies'  => array(),
+			'filename' => null,
+		);
+	}
+
+	/**
+	 * Replace the AJAX wp_die() so the test keeps running.
+	 *
+	 * @return callable
+	 */
+	public function ajax_die_handler() {
+		return static function () {
+			throw new \Error( 'wp_die' );
+		};
+	}
+
+	/**
+	 * Build the blocks handler without registering its hooks.
+	 *
+	 * @return Extend_Block_Core
+	 */
+	private function handler(): Extend_Block_Core {
+		$handler  = ( new \ReflectionClass( Extend_Block_Core::class ) )->newInstanceWithoutConstructor();
+		$settings = new \ReflectionProperty( Extend_Block_Core::class, 'settings' );
+		$settings->setAccessible( true );
+		$settings->setValue( $handler, Settings::get_instance() );
+
+		return $handler;
+	}
+
+	/**
+	 * Create a saved order with one shipping line per method id.
+	 *
+	 * @param string[] $method_ids Shipping method ids.
+	 *
+	 * @return \WC_Order
+	 */
+	private function make_order( array $method_ids ): \WC_Order {
+		$order = new \WC_Order();
+
+		foreach ( $method_ids as $method_id ) {
+			$item = new \WC_Order_Item_Shipping();
+			$item->set_method_title( $method_id );
+			$item->set_method_id( $method_id );
+			$item->set_instance_id( '1' );
+			$order->add_item( $item );
+		}
+
+		$order->save();
+		$this->order_ids[] = $order->get_id();
+
+		return $order;
+	}
+
+	/**
+	 * Save the given PostNL extension data on the order like the Store API checkout does.
+	 *
+	 * @param \WC_Order $order     Order.
+	 * @param array     $extension PostNL extension data.
+	 *
+	 * @return mixed The stored _postnl_order_metadata, read back from the database.
+	 */
+	private function save_checkout_fields( \WC_Order $order, array $extension ) {
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		$request->set_param( 'extensions', array( 'postnl' => $extension ) );
+
+		$this->handler()->save_postnl_checkout_fields( $order, $request );
+
+		return wc_get_order( $order->get_id() )->get_meta( '_postnl_order_metadata' );
+	}
+
+	/**
+	 * Delivery day extension data as block.js sends it.
+	 *
+	 * @return array
+	 */
+	private function delivery_day_extension(): array {
+		return array(
+			'deliveryDay'     => '2026-12-03_09:45-12:15_0',
+			'deliveryDayDate' => '2026-12-03',
+			'deliveryDayFrom' => '09:45',
+			'deliveryDayTo'   => '12:15',
+			'deliveryDayType' => 'Daytime',
+		);
+	}
+
+	/**
+	 * Pickup point extension data as block.js sends it.
+	 *
+	 * @return array
+	 */
+	private function pickup_extension(): array {
+		return array(
+			'dropoffPoints'          => 'PARTNER0-LOC0',
+			'dropoffPointsCity'      => 'Amsterdam',
+			'dropoffPointsPartnerID' => 'PNPNL-01',
+		);
+	}
+
+	/**
+	 * Put a product in the cart, an NL zone with flat rate and free shipping, and choose one of them.
+	 *
+	 * @param string $chosen Method id to choose, 'flat_rate' or 'free_shipping', or '' for none.
+	 */
+	private function prepare_cart( string $chosen ): void {
+		$product = new \WC_Product_Simple();
+		$product->set_name( 'PostNL method gate test product' );
+		$product->set_regular_price( '10' );
+		$product->set_status( 'publish' );
+		$product->save();
+		$this->product_id = $product->get_id();
+
+		$this->zone = new \WC_Shipping_Zone();
+		$this->zone->set_zone_name( 'PostNL method gate test zone' );
+		$this->zone->set_zone_order( -100 );
+		$this->zone->add_location( 'NL', 'country' );
+		$this->zone->save();
+		$this->instances['flat_rate']     = $this->zone->add_shipping_method( 'flat_rate' );
+		$this->instances['free_shipping'] = $this->zone->add_shipping_method( 'free_shipping' );
+		\WC_Cache_Helper::get_transient_version( 'shipping', true );
+
+		WC()->customer->set_shipping_country( 'NL' );
+		WC()->customer->set_shipping_postcode( '6591 BA' );
+		WC()->cart->empty_cart();
+		WC()->cart->add_to_cart( $this->product_id, 1 );
+
+		$chosen_rate = '' === $chosen ? '' : $chosen . ':' . $this->instances[ $chosen ];
+		WC()->session->set( 'chosen_shipping_methods', array( $chosen_rate ) );
+	}
+
+	/**
+	 * Call the blocks AJAX endpoint and return its decoded JSON response.
+	 *
+	 * @return array
+	 */
+	private function run_blocks_lookup(): array {
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_die_ajax_handler', array( $this, 'ajax_die_handler' ) );
+
+		$_POST['nonce'] = wp_create_nonce( 'postnl_delivery_day_nonce' );
+		$_POST['data']  = array(
+			'ship_to_different_address' => '1',
+			'shipping_country'          => 'NL',
+			'shipping_postcode'         => '6591 BA',
+			'shipping_address_1'        => 'Hoofdstraat',
+			'shipping_house_number'     => '1',
+			'shipping_city'             => 'Teststad',
+		);
+
+		ob_start();
+		try {
+			$this->handler()->handle_set_checkout_post_data();
+		} catch ( \Error $e ) {
+			$this->assertSame( 'wp_die', $e->getMessage() );
+		} finally {
+			$output = ob_get_clean();
+		}
+
+		$response = json_decode( $output, true );
+		$this->assertIsArray( $response, 'The blocks endpoint must answer with JSON.' );
+
+		return $response;
+	}
+
+	/**
+	 * @testdox A blocks order shipped with a linked method keeps the chosen delivery day.
+	 */
+	public function test_linked_method_order_saves_delivery_day(): void {
+		$meta = $this->save_checkout_fields( $this->make_order( array( 'flat_rate' ) ), $this->delivery_day_extension() );
+
+		$this->assertSame( '2026-12-03_09:45-12:15_0', $meta['frontend']['delivery_day'] ?? null );
+	}
+
+	/**
+	 * @testdox A blocks order shipped with PostNL's own method keeps the delivery day when no other method is linked.
+	 */
+	public function test_postnl_method_order_saves_delivery_day_with_empty_setting(): void {
+		Settings::get_instance()->settings['supported_shipping_methods'] = '';
+
+		$meta = $this->save_checkout_fields( $this->make_order( array( 'postnl' ) ), $this->delivery_day_extension() );
+
+		$this->assertSame( '2026-12-03_09:45-12:15_0', $meta['frontend']['delivery_day'] ?? null );
+	}
+
+	/**
+	 * @testdox A blocks order shipped with an unlinked method gets no PostNL delivery day.
+	 */
+	public function test_unlinked_method_order_skips_delivery_day(): void {
+		$meta = $this->save_checkout_fields( $this->make_order( array( 'free_shipping' ) ), $this->delivery_day_extension() );
+
+		$this->assertSame( '', $meta );
+	}
+
+	/**
+	 * @testdox A blocks order shipped with an unlinked method gets no PostNL pickup point.
+	 */
+	public function test_unlinked_method_order_skips_pickup_point(): void {
+		$meta = $this->save_checkout_fields( $this->make_order( array( 'free_shipping' ) ), $this->pickup_extension() );
+
+		$this->assertSame( '', $meta );
+	}
+
+	/**
+	 * @testdox A blocks order with no shipping line gets no PostNL metadata.
+	 */
+	public function test_order_without_shipping_line_skips_metadata(): void {
+		$meta = $this->save_checkout_fields( $this->make_order( array() ), $this->delivery_day_extension() );
+
+		$this->assertSame( '', $meta );
+	}
+
+	/**
+	 * @testdox A blocks order with a linked and an unlinked shipping line keeps the delivery day.
+	 */
+	public function test_mixed_methods_order_saves_delivery_day(): void {
+		$meta = $this->save_checkout_fields( $this->make_order( array( 'free_shipping', 'flat_rate' ) ), $this->delivery_day_extension() );
+
+		$this->assertSame( '2026-12-03_09:45-12:15_0', $meta['frontend']['delivery_day'] ?? null );
+	}
+
+	/**
+	 * @testdox The blocks lookup hides the options and clears the PostNL fee when an unlinked method is chosen.
+	 */
+	public function test_lookup_hides_options_for_unlinked_chosen_method(): void {
+		$this->prepare_cart( 'free_shipping' );
+		WC()->session->set( 'postnl_delivery_type', 'Evening' );
+		WC()->session->set( 'postnl_delivery_fee', 2.5 );
+
+		$response = $this->run_blocks_lookup();
+
+		$this->assertSame( self::GATE_MESSAGE, $response['data']['message'] );
+		$this->assertFalse( $response['data']['show_container'] );
+		$this->assertNull( WC()->session->get( 'postnl_delivery_type' ) );
+		$this->assertNull( WC()->session->get( 'postnl_delivery_fee' ) );
+	}
+
+	/**
+	 * @testdox The blocks lookup answers normally when a linked method is chosen.
+	 */
+	public function test_lookup_proceeds_for_linked_chosen_method(): void {
+		$this->prepare_cart( 'flat_rate' );
+
+		$response = $this->run_blocks_lookup();
+
+		$this->assertSame( 'No delivery or dropoff options available.', $response['data']['message'] );
+		$this->assertSame( 1, $this->api_calls );
+	}
+
+	/**
+	 * @testdox The blocks lookup answers normally before any method is chosen.
+	 */
+	public function test_lookup_proceeds_without_chosen_method(): void {
+		$this->prepare_cart( '' );
+
+		$response = $this->run_blocks_lookup();
+
+		$this->assertNotSame( self::GATE_MESSAGE, $response['data']['message'] );
+	}
+
+	/**
+	 * @testdox The blocks script data lists the linked methods plus PostNL's own method.
+	 */
+	public function test_script_data_lists_linked_methods(): void {
+		$integration = new Blocks_Integration();
+		$property    = new \ReflectionProperty( Blocks_Integration::class, 'fill_in_with_settings' );
+		$property->setAccessible( true );
+		$property->setValue( $integration, new Fill_In_With_PostNL_Settings() );
+
+		$data = $integration->get_script_data();
+
+		$this->assertSame( array( 'flat_rate', 'postnl' ), $data['supported_shipping_methods'] ?? null );
+	}
+
+	/**
+	 * @testdox The classic checkout still skips the lookup for an unlinked method.
+	 */
+	public function test_classic_skips_lookup_for_unlinked_method(): void {
+		$_REQUEST['post_data'] = http_build_query(
+			array(
+				'billing_country'  => 'NL',
+				'billing_postcode' => '6591 BA',
+				'shipping_method'  => array( 'free_shipping:9' ),
+			)
+		);
+
+		ob_start();
+		( new Container( false ) )->postnl_fields();
+		$output = ob_get_clean();
+
+		$this->assertSame( 0, $this->api_calls );
+		$this->assertSame( '', trim( $output ) );
+	}
+}

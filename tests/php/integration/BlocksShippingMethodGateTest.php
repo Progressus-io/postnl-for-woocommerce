@@ -379,9 +379,10 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 	/**
 	 * Put a product in the cart, an NL zone with flat rate and free shipping, and choose one of them.
 	 *
-	 * @param string $chosen Method id to choose, 'flat_rate' or 'free_shipping', or '' for none.
+	 * @param string $chosen      Method id to choose, 'flat_rate' or 'free_shipping', or '' for none.
+	 * @param bool   $add_methods Whether the zone gets its two methods, so the address has rates.
 	 */
-	private function prepare_cart( string $chosen ): void {
+	private function prepare_cart( string $chosen, bool $add_methods = true ): void {
 		$product = new \WC_Product_Simple();
 		$product->set_name( 'PostNL method gate test product' );
 		$product->set_regular_price( '10' );
@@ -394,8 +395,10 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 		$this->zone->set_zone_order( -100 );
 		$this->zone->add_location( 'NL', 'country' );
 		$this->zone->save();
-		$this->instances['flat_rate']     = $this->zone->add_shipping_method( 'flat_rate' );
-		$this->instances['free_shipping'] = $this->zone->add_shipping_method( 'free_shipping' );
+		if ( $add_methods ) {
+			$this->instances['flat_rate']     = $this->zone->add_shipping_method( 'flat_rate' );
+			$this->instances['free_shipping'] = $this->zone->add_shipping_method( 'free_shipping' );
+		}
 		\WC_Cache_Helper::get_transient_version( 'shipping', true );
 
 		WC()->customer->set_shipping_country( 'NL' );
@@ -471,6 +474,15 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox A blocks order shipped with a linked method keeps the chosen pickup point.
+	 */
+	public function test_linked_method_order_saves_pickup_point(): void {
+		$meta = $this->save_checkout_fields( $this->make_order( array( 'flat_rate' ) ), $this->pickup_extension() );
+
+		$this->assertSame( 'PARTNER0-LOC0', $meta['frontend']['dropoff_points'] ?? null );
+	}
+
+	/**
 	 * @testdox A blocks order shipped with an unlinked method gets no PostNL pickup point.
 	 */
 	public function test_unlinked_method_order_skips_pickup_point(): void {
@@ -523,6 +535,18 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 
 		$this->assertSame( 'No delivery or dropoff options available.', $response['data']['message'] );
 		$this->assertSame( 1, $this->api_calls );
+	}
+
+	/**
+	 * @testdox The blocks lookup answers normally when the address has no shipping rate to choose.
+	 */
+	public function test_lookup_proceeds_without_shipping_rates(): void {
+		$this->prepare_cart( '', false );
+
+		$response = $this->run_blocks_lookup();
+
+		$this->assertSame( array( '' ), WC()->session->get( 'chosen_shipping_methods' ) );
+		$this->assertNotSame( self::GATE_MESSAGE, $response['data']['message'] );
 	}
 
 	/**

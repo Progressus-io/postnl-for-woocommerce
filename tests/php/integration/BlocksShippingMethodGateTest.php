@@ -11,6 +11,7 @@ namespace PostNLWooCommerce\Tests\Integration;
 
 use PostNLWooCommerce\Checkout_Blocks\Blocks_Integration;
 use PostNLWooCommerce\Checkout_Blocks\Extend_Block_Core;
+use PostNLWooCommerce\Frontend\Base;
 use PostNLWooCommerce\Frontend\Container;
 use PostNLWooCommerce\Shipping_Method\Fill_In_With_PostNL_Settings;
 use PostNLWooCommerce\Shipping_Method\Settings;
@@ -26,6 +27,24 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 	 * Message the endpoint sends when the chosen method is not linked.
 	 */
 	const GATE_MESSAGE = 'Chosen shipping method is not linked to PostNL.';
+
+	/**
+	 * Hooks every Delivery_Day and Dropoff_Points object registers on construction.
+	 */
+	const TAB_HOOKS = array(
+		'woocommerce_checkout_posted_data',
+		'woocommerce_checkout_update_order_meta',
+		'postnl_frontend_checkout_tab',
+		'postnl_checkout_content',
+		'woocommerce_email_order_meta_fields',
+	);
+
+	/**
+	 * Tab objects hooked before the test, keyed by object id.
+	 *
+	 * @var Base[]
+	 */
+	private $tab_objects_before = array();
 
 	/**
 	 * Backup of the settings singleton's loaded option array.
@@ -91,6 +110,8 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 	 */
 	protected function setUp(): void {
 		parent::setUp();
+
+		$this->tab_objects_before = $this->hooked_tab_objects();
 
 		$store_options = array(
 			'woocommerce_default_country' => 'NL',
@@ -172,7 +193,60 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 			update_option( $option, $value );
 		}
 
+		$this->unhook_new_tab_objects();
+
 		parent::tearDown();
+	}
+
+	/**
+	 * Delivery_Day and Dropoff_Points objects currently hooked, keyed by object id.
+	 *
+	 * @return Base[]
+	 */
+	private function hooked_tab_objects(): array {
+		global $wp_filter;
+
+		$objects = array();
+		foreach ( self::TAB_HOOKS as $hook ) {
+			if ( ! isset( $wp_filter[ $hook ] ) ) {
+				continue;
+			}
+
+			foreach ( $wp_filter[ $hook ]->callbacks as $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					if ( is_array( $callback['function'] ) && $callback['function'][0] instanceof Base ) {
+						$objects[ spl_object_id( $callback['function'][0] ) ] = $callback['function'][0];
+					}
+				}
+			}
+		}
+
+		return $objects;
+	}
+
+	/**
+	 * Unhook the tab objects the blocks lookup created during the test.
+	 *
+	 * Each lookup builds new ones that stay hooked for the rest of the process, so a later
+	 * classic render would include the pickup points template twice and fatal.
+	 */
+	private function unhook_new_tab_objects(): void {
+		global $wp_filter;
+
+		foreach ( self::TAB_HOOKS as $hook ) {
+			if ( ! isset( $wp_filter[ $hook ] ) ) {
+				continue;
+			}
+
+			foreach ( $wp_filter[ $hook ]->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					$function = $callback['function'];
+					if ( is_array( $function ) && $function[0] instanceof Base && ! isset( $this->tab_objects_before[ spl_object_id( $function[0] ) ] ) ) {
+						remove_filter( $hook, $function, $priority );
+					}
+				}
+			}
+		}
 	}
 
 	/**

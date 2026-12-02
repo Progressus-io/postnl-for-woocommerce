@@ -385,6 +385,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 	public static function rejected_address_provider(): array {
 		return array(
 			'Local pickup'                => array( array( 'pickup_location:0' ), false ),
+			'Zone Local pickup method'    => array( array( 'local_pickup:5' ), false ),
 			'PostNL rate'                 => array( array( 'flat_rate:1' ), true ),
 			'Local pickup and PostNL rate' => array( array( 'pickup_location:0', 'flat_rate:1' ), true ),
 		);
@@ -450,6 +451,108 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 		$delivery_errors = new \WP_Error();
 		$handler->postnl_validate_address_in_cart( $delivery_errors, WC()->cart );
 		$this->assertTrue( $delivery_errors->has_errors(), 'The rejected address must still block the PostNL order.' );
+	}
+
+	/**
+	 * Answer the postcode check with an address, so PostNL accepts it.
+	 *
+	 * @param false|array $preempt Short-circuit value.
+	 * @param array       $args    Request arguments.
+	 * @param string      $url     Request URL.
+	 *
+	 * @return false|array
+	 */
+	public function fake_accepted_postcode( $preempt, $args, $url ) {
+		if ( false === strpos( $url, 'postalcodecheck' ) ) {
+			return $preempt;
+		}
+
+		return array(
+			'headers'  => array(),
+			'body'     => wp_json_encode(
+				array(
+					array(
+						'city'        => 'Gennep',
+						'streetName'  => 'Kerkstraat',
+						'houseNumber' => 9,
+					),
+				)
+			),
+			'response' => array(
+				'code'    => 200,
+				'message' => 'OK',
+			),
+			'cookies'  => array(),
+			'filename' => null,
+		);
+	}
+
+	/**
+	 * @testdox Blocks checkout places the PostNL order once the address corrected on Local pickup is accepted after the switch back.
+	 */
+	public function test_blocks_postnl_order_goes_through_once_the_address_is_accepted_after_local_pickup(): void {
+		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+		WC()->customer->set_shipping_country( 'NL' );
+
+		$container = new Container( false );
+		$container->validated_address(
+			array(
+				'shipping_country'      => 'NL',
+				'shipping_postcode'     => '6591 BA',
+				'shipping_house_number' => '999',
+			)
+		);
+
+		$handler = $this->make_blocks_handler();
+
+		WC()->session->set( 'chosen_shipping_methods', array( 'pickup_location:0' ) );
+		$handler->postnl_validate_address_in_cart( new \WP_Error(), WC()->cart );
+
+		// After the switch back, the container's lookup checks the corrected address.
+		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+		// Runs after fake_postnl_api, which answers every postcode check with no address.
+		add_filter( 'pre_http_request', array( $this, 'fake_accepted_postcode' ), 20, 3 );
+		try {
+			$container->validated_address(
+				array(
+					'shipping_country'      => 'NL',
+					'shipping_postcode'     => '6591 BA',
+					'shipping_house_number' => '9',
+				)
+			);
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'fake_accepted_postcode' ), 20 );
+			// The cart check doesn't read the validated address; keep it out of later tests.
+			WC()->session->__unset( POSTNL_SETTINGS_ID . '_validated_address' );
+		}
+
+		$errors = new \WP_Error();
+		$handler->postnl_validate_address_in_cart( $errors, WC()->cart );
+
+		$this->assertNull( WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker' ), 'The accepted address must clear the marker.' );
+		$this->assertFalse( $errors->has_errors(), 'The PostNL order with the accepted address must go through.' );
+	}
+
+	/**
+	 * @testdox Blocks checkout drops the kept marker when the shopper leaves Local pickup for a non-NL address.
+	 */
+	public function test_blocks_kept_marker_is_cleared_for_a_non_nl_address_after_local_pickup(): void {
+		WC()->session->set( 'chosen_shipping_methods', array( 'pickup_location:0' ) );
+		WC()->session->set( POSTNL_SETTINGS_ID . '_invalid_address_marker', true );
+		WC()->customer->set_shipping_country( 'NL' );
+
+		$handler = $this->make_blocks_handler();
+		$handler->postnl_validate_address_in_cart( new \WP_Error(), WC()->cart );
+		$this->assertTrue( (bool) WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker', false ), 'Local pickup must keep the marker.' );
+
+		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+		WC()->customer->set_shipping_country( 'BE' );
+
+		$errors = new \WP_Error();
+		$handler->postnl_validate_address_in_cart( $errors, WC()->cart );
+
+		$this->assertFalse( $errors->has_errors(), 'A BE address must not get the NL address error.' );
+		$this->assertNull( WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker' ), 'The non-NL branch must clear the marker.' );
 	}
 
 	/**

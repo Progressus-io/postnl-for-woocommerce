@@ -201,4 +201,23 @@ describe( 'PostNL Container Block - shipping method gate', () => {
 			container.querySelector( '.postnl_checkout_tab_list' )
 		).not.toBeNull();
 	} );
+
+	it( 'clears the PostNL cart fee once while an unlinked method stays selected', async () => {
+		cart.rateId = UNLINKED;
+		const { rerender } = renderBlock();
+		await runLookupDebounce();
+
+		// Each cart refresh hands the block a new address object with the same values.
+		for ( let refresh = 0; refresh < 3; refresh++ ) {
+			cart.address = makeAddress();
+			rerender(
+				<Block checkoutExtensionData={ checkoutExtensionData } />
+			);
+			await runLookupDebounce();
+		}
+
+		expect(
+			window.wc.blocksCheckout.extensionCartUpdate
+		).toHaveBeenCalledTimes( 1 );
+	} );
 } );

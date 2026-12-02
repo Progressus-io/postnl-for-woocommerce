@@ -85,12 +85,14 @@ class LabelStartPositionTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Write a one page portrait A6 label PDF.
+	 * Write a one page portrait label PDF, A6 unless another size is given.
+	 *
+	 * @param int[] $size Page width and height in mm.
 	 *
 	 * @return string Path to the PDF.
 	 */
-	private function make_a6_label(): string {
-		$pdf = new \FPDF( 'P', 'mm', array( 105, 148 ) );
+	private function make_a6_label( array $size = array( 105, 148 ) ): string {
+		$pdf = new \FPDF( 'P', 'mm', $size );
 		$pdf->AddPage();
 		$pdf->SetFont( 'Helvetica', '', 12 );
 		$pdf->Cell( 40, 10, 'PostNL label' );
@@ -102,17 +104,19 @@ class LabelStartPositionTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Merge three A6 labels onto A4 from the given start position.
+	 * Merge A6 labels onto A4 from the given start position.
 	 *
 	 * @param string $position Start position on the first A4 page.
+	 * @param int    $count    Number of labels.
+	 * @param int[]  $size     Label page width and height in mm.
 	 *
 	 * @return string Merged PDF content.
 	 */
-	private function merge_from( string $position ): string {
+	private function merge_from( string $position, int $count = 3, array $size = array( 105, 148 ) ): string {
 		$merger = new CustomizedPDFMerger();
 
-		for ( $i = 0; $i < 3; $i++ ) {
-			$merger->addPDF( $this->make_a6_label() );
+		for ( $i = 0; $i < $count; $i++ ) {
+			$merger->addPDF( $this->make_a6_label( $size ) );
 		}
 
 		return $merger->merge( 'string', '', 'A', $position );
@@ -191,5 +195,62 @@ class LabelStartPositionTest extends IntegrationTestCase {
 	 */
 	public function test_valid_position_is_kept(): void {
 		$this->assertSame( 2, $this->page_count( $this->merge_from( 'bottom-right' ) ) );
+	}
+
+	/**
+	 * @testdox Each of the four start positions keeps its own layout.
+	 */
+	public function test_each_valid_position_keeps_its_own_layout(): void {
+		$pages   = array();
+		$streams = array();
+
+		foreach ( array( 'top-left', 'top-right', 'bottom-left', 'bottom-right' ) as $position ) {
+			$output               = $this->merge_from( $position );
+			$pages[ $position ]   = $this->page_count( $output );
+			$streams[ $position ] = $this->content_streams( $output );
+		}
+
+		$this->assertSame(
+			array(
+				'top-left'     => 1,
+				'top-right'    => 1,
+				'bottom-left'  => 2,
+				'bottom-right' => 2,
+			),
+			$pages
+		);
+		$this->assertCount( 4, array_unique( $streams ) );
+	}
+
+	/**
+	 * @testdox An unknown start position wraps onto later pages like top-left.
+	 */
+	public function test_unknown_position_wraps_like_top_left(): void {
+		$output = $this->merge_from( 'undefined', 9 );
+
+		$this->assertSame( 3, $this->page_count( $output ) );
+		$this->assertSame( $this->content_streams( $this->merge_from( 'top-left', 9 ) ), $this->content_streams( $output ) );
+	}
+
+	/**
+	 * @testdox Label format A6 ignores the start position: one label per page.
+	 */
+	public function test_a6_format_ignores_the_position(): void {
+		Settings::get_instance()->settings['label_format'] = 'A6';
+
+		$output = $this->merge_from( 'undefined' );
+
+		$this->assertSame( 3, $this->page_count( $output ) );
+		$this->assertSame( $this->content_streams( $this->merge_from( 'top-left' ) ), $this->content_streams( $output ) );
+	}
+
+	/**
+	 * @testdox A label that is not A6 sized keeps its own page whatever the start position.
+	 */
+	public function test_non_a6_label_ignores_the_position(): void {
+		$output = $this->merge_from( 'undefined', 1, array( 210, 297 ) );
+
+		$this->assertSame( 1, $this->page_count( $output ) );
+		$this->assertSame( $this->content_streams( $this->merge_from( 'top-left', 1, array( 210, 297 ) ) ), $this->content_streams( $output ) );
 	}
 }

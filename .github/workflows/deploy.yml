@@ -229,6 +229,16 @@ jobs:
 
           rm -rf "$VERIFY_DIR"
 
+      # Dry run only: keep the ZIP for browser testing before production.
+      - name: Upload dry-run ZIP
+        if: ${{ inputs.release_type == 'dry' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: woo-postnl-${{ needs.validate.outputs.tag }}-dry
+          path: ${{ steps.build_zip.outputs.zip-path }}
+          if-no-files-found: error
+          retention-days: 7
+
       # Dry run only: verify ZIP contents then clean up
       - name: Verify and clean up dry-run ZIP
         if: ${{ inputs.release_type == 'dry' }}

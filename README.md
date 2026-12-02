@@ -28,6 +28,9 @@ PostNL’s official extension for WooCommerce on WordPress. Manage your national
 ## Changelog
 
 ### 5.9.14
+* Fix: Belgian stores now get delivery options in the Delivery tab.
+* Fix: Local pickup orders no longer get PostNL delivery options, a PostNL product, a label or the Label & Tracking box.
+* Tweak: "Default Shipping Pickup" now defaults to Standard Shipping instead of ID Check (18+). Stores that already saved a value keep it.
 * Tweak: Update the PDF library used to merge labels (setasign/fpdi) to 2.6.10.
 
 ### 5.9.13

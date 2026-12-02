@@ -84,6 +84,7 @@ Follow these instructions (https://www.postnl.nl/Images/aanvragen-api-key-stappe
 = 5.9.14 (2026-xx-xx) =
 * Fix: Belgian stores now get delivery options in the Delivery tab.
 * Fix: Local pickup orders no longer get PostNL delivery options, a PostNL product, a label or the Label & Tracking box.
+* Tweak: "Default Shipping Pickup" now defaults to Standard Shipping instead of ID Check (18+). Stores that already saved a value keep it.
 
 = 5.9.13 (2026-11-23) =
 * Fix: The Label & Tracking box on the order screen did not pre-select the default Packets, Mailbox Packet, Track & Trace or Insured Plus option from the settings.

@@ -29,6 +29,7 @@ PostNL’s official extension for WooCommerce on WordPress. Manage your national
 
 ### 5.9.14
 * Fix: Belgian stores now get delivery options in the Delivery tab.
+* Fix: Local pickup orders no longer get PostNL delivery options, a PostNL product, a label or the Label & Tracking box.
 
 ### 5.9.13
 * Fix: The Label & Tracking box on the order screen did not pre-select the default Packets, Mailbox Packet, Track & Trace or Insured Plus option from the settings.

@@ -406,6 +406,8 @@ export const Block = ( { checkoutExtensionData } ) => {
 		setDeliveryOptions( [] );
 		setDropoffOptions( [] );
 		clearAllPostNLData();
+		// Forget the last-fetched address so a switch back to a shipping rate re-fetches.
+		previousShippingAddress.current = null;
 	}, [ isLocalPickup, clearAllPostNLData ] );
 
 	// Read inside async callbacks, so a lookup that resolves after the switch to pickup is ignored.

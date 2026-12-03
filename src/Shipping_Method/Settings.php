@@ -724,7 +724,7 @@ class Settings extends \WC_Settings_API {
 				'title'       => __( 'Default Shipping Pickup', 'postnl-for-woocommerce' ),
 				'type'        => 'select',
 				'description' => __( 'Shipping options Pickup.', 'postnl-for-woocommerce' ),
-				'default'     => 'id_check',
+				'default'     => '',
 				'for_country' => array( 'NL' ),
 				'options'     => array(
 					''                          => esc_html__( 'Standard Shipping', 'postnl-for-woocommerce' ),
@@ -1704,10 +1704,22 @@ class Settings extends \WC_Settings_API {
 	/**
 	 * Get number delivery days from the settings.
 	 *
-	 * @return Int
+	 * The field is only shown to NL stores, so a BE store never has a value.
+	 * An empty value falls back to the field default; otherwise the legacy
+	 * checkout request asks PostNL for zero days and gets no delivery options,
+	 * and V4 clamps it to a single day.
+	 *
+	 * @return int
 	 */
 	public function get_number_delivery_days() {
-		return $this->get_country_option( 'number_delivery_days' );
+		$days = $this->get_country_option( 'number_delivery_days' );
+
+		if ( '' === trim( (string) $days ) ) {
+			$fields = $this->get_setting_fields();
+			$days   = $fields['number_delivery_days']['default'];
+		}
+
+		return (int) $days;
 	}
 
 	/**
@@ -2167,11 +2179,15 @@ class Settings extends \WC_Settings_API {
 	 * @return array.
 	 */
 	public function get_shipping_methods() {
-		return wp_list_pluck( WC()->shipping()->shipping_methods, 'method_title', 'id' );
+		$methods = wp_list_pluck( WC()->shipping()->shipping_methods, 'method_title', 'id' );
+
+		return array_diff_key( $methods, array_flip( Utils::get_local_pickup_method_ids() ) );
 	}
 
 	/**
 	 * Get supported shipping methods from the settings.
+	 *
+	 * Local pickup is never a PostNL method, even when an older setting still lists it.
 	 *
 	 * @return array.
 	 */
@@ -2180,7 +2196,7 @@ class Settings extends \WC_Settings_API {
 		// Add PostNL method by default
 		$suppoted_shipping_methods[] = POSTNL_SETTINGS_ID;
 
-		return $suppoted_shipping_methods;
+		return array_values( array_diff( $suppoted_shipping_methods, Utils::get_local_pickup_method_ids() ) );
 	}
 
 	/**

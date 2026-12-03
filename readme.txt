@@ -7,7 +7,7 @@ Requires at least: 6.7
 Tested up to: 7.1
 WC requires at least: 10.2
 WC tested up to: 11.1
-Stable tag: 5.9.13
+Stable tag: 5.9.14
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -83,6 +83,12 @@ Follow these instructions (https://www.postnl.nl/Images/aanvragen-api-key-stappe
 
 = 5.9.15 (2026-xx-xx) =
 * Fix: Creating labels in bulk with Label Format A4 could end in a critical error when the orders page was opened while the format was still A6.
+
+= 5.9.14 (2026-12-02) =
+* Fix: Belgian stores now get delivery options in the Delivery tab.
+* Fix: Local pickup orders no longer get PostNL delivery options, a PostNL product, a label or the Label & Tracking box.
+* Tweak: "Default Shipping Pickup" now defaults to Standard Shipping instead of ID Check (18+). Stores that already saved a value keep it.
+* Tweak: Update the PDF library used to merge labels (setasign/fpdi) to 2.6.10.
 
 = 5.9.13 (2026-11-23) =
 * Fix: The Label & Tracking box on the order screen did not pre-select the default Packets, Mailbox Packet, Track & Trace or Insured Plus option from the settings.

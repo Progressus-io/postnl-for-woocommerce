@@ -2,6 +2,7 @@
 	"core": "WordPress/WordPress#7.0",
 	"phpVersion": "8.2",
 	"plugins": [
+		"./tests/php/wp-env/postnl-wp-cli-3-compat",
 		"https://downloads.wordpress.org/plugin/woocommerce.zip",
 		"."
 	],

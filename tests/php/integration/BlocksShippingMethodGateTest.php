@@ -575,6 +575,36 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox The blocks lookup hides the options for Flat rate when no method is linked, as the classic checkout does.
+	 */
+	public function test_lookup_hides_options_for_flat_rate_with_empty_setting(): void {
+		Settings::get_instance()->settings['supported_shipping_methods']      = '';
+		postnl()->get_shipping_settings()->settings['supported_shipping_methods'] = '';
+		$this->prepare_cart( 'flat_rate' );
+
+		$response = $this->run_blocks_lookup();
+
+		$this->assertSame( self::GATE_MESSAGE, $response['data']['message'] );
+		$this->assertFalse( $response['data']['show_container'] );
+	}
+
+	/**
+	 * @testdox With no method linked, the blocks script data still lists PostNL's own method, so the list is never empty.
+	 */
+	public function test_script_data_with_empty_setting_lists_postnl(): void {
+		Settings::get_instance()->settings['supported_shipping_methods']      = '';
+		postnl()->get_shipping_settings()->settings['supported_shipping_methods'] = '';
+		$integration = new Blocks_Integration();
+		$property    = new \ReflectionProperty( Blocks_Integration::class, 'fill_in_with_settings' );
+		$property->setAccessible( true );
+		$property->setValue( $integration, new Fill_In_With_PostNL_Settings() );
+
+		$data = $integration->get_script_data();
+
+		$this->assertSame( array( '', 'postnl' ), $data['supported_shipping_methods'] ?? null );
+	}
+
+	/**
 	 * @testdox The classic checkout still skips the lookup for an unlinked method.
 	 */
 	public function test_classic_skips_lookup_for_unlinked_method(): void {

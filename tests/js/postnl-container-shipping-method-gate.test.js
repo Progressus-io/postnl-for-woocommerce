@@ -25,6 +25,7 @@ jest.mock( '../../client/utils/session-manager', () => ( {
 
 const LINKED = 'flat_rate:1';
 const UNLINKED = 'free_shipping:2';
+const OTHER_LINKED = 'postnl:4';
 
 const postnlData = {
 	letterbox: false,
@@ -68,7 +69,7 @@ function mockSelect() {
 		getCartData: () => ( {
 			shippingRates: [
 				{
-					shipping_rates: [ LINKED, UNLINKED ].map( ( id ) => ( {
+					shipping_rates: [ LINKED, UNLINKED, OTHER_LINKED ].map( ( id ) => ( {
 						rate_id: id,
 						selected: id === cart.rateId,
 						price: '500',
@@ -219,5 +220,140 @@ describe( 'PostNL Container Block - shipping method gate', () => {
 		expect(
 			window.wc.blocksCheckout.extensionCartUpdate
 		).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'looks up again when the shopper switches between two linked methods at the same address', async () => {
+		const { container, rerender } = renderBlock();
+		await runLookupDebounce();
+		expect( axios.post ).toHaveBeenCalledTimes( 1 );
+
+		// Same address object: only the rate changes, so the base cost must be refetched.
+		cart.rateId = OTHER_LINKED;
+		rerender( <Block checkoutExtensionData={ checkoutExtensionData } /> );
+		await runLookupDebounce();
+
+		expect( axios.post ).toHaveBeenCalledTimes( 2 );
+		expect(
+			container.querySelector( '.postnl_checkout_tab_list' )
+		).not.toBeNull();
+	} );
+
+	it( 'clears the PostNL cart fee once when the shopper switches to an unlinked method', async () => {
+		const { rerender } = renderBlock();
+		await runLookupDebounce();
+		window.wc.blocksCheckout.extensionCartUpdate.mockClear();
+
+		// Same address object, so no cart refresh is simulated: only the switch itself.
+		cart.rateId = UNLINKED;
+		rerender( <Block checkoutExtensionData={ checkoutExtensionData } /> );
+		await runLookupDebounce();
+
+		expect(
+			window.wc.blocksCheckout.extensionCartUpdate
+		).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'keeps the options hidden when a lookup answers after the switch to an unlinked method', async () => {
+		let answerLookup;
+		axios.post.mockReturnValue(
+			new Promise( ( resolve ) => {
+				answerLookup = resolve;
+			} )
+		);
+
+		const { container, rerender } = renderBlock();
+		await act( async () => {
+			jest.advanceTimersByTime( 1600 );
+		} );
+		expect( axios.post ).toHaveBeenCalledTimes( 1 );
+
+		// The lookup for Flat rate is still in flight when the shopper switches.
+		cart.rateId = UNLINKED;
+		rerender( <Block checkoutExtensionData={ checkoutExtensionData } /> );
+		await act( async () => {
+			answerLookup( {
+				data: {
+					success: true,
+					data: {
+						show_container: true,
+						delivery_options: testUtils.createMockDeliveryOptions( 1 ),
+						dropoff_options: [],
+						is_delivery_days_enabled: true,
+						validated_address: null,
+					},
+				},
+			} );
+			await Promise.resolve();
+		} );
+
+		expect(
+			container.querySelector( '.postnl_checkout_tab_list' )
+		).toBeNull();
+	} );
+
+	it( 'stays hidden without a lookup when the country changes while an unlinked method is selected', async () => {
+		cart.rateId = UNLINKED;
+		const { container, rerender } = renderBlock();
+		await runLookupDebounce();
+
+		cart.address = { ...makeAddress(), country: 'BE', postcode: '1000' };
+		rerender( <Block checkoutExtensionData={ checkoutExtensionData } /> );
+		await runLookupDebounce();
+
+		expect( axios.post ).not.toHaveBeenCalled();
+		expect(
+			container.querySelector( '.postnl_checkout_tab_list' )
+		).toBeNull();
+	} );
+
+	it( 'looks up once when the first rate is chosen during the debounce', async () => {
+		cart.rateId = '';
+		const { container, rerender } = renderBlock();
+		await act( async () => {
+			jest.advanceTimersByTime( 500 );
+		} );
+
+		cart.rateId = LINKED;
+		rerender( <Block checkoutExtensionData={ checkoutExtensionData } /> );
+		await runLookupDebounce();
+
+		expect( axios.post ).toHaveBeenCalledTimes( 1 );
+		expect(
+			container.querySelector( '.postnl_checkout_tab_list' )
+		).not.toBeNull();
+	} );
+
+	describe( 'with no method linked in the settings', () => {
+		// Settings::get_supported_shipping_methods() casts the empty option to array( '' ) and adds postnl.
+		const emptySetting = [ '', 'postnl' ];
+
+		beforeEach( () => {
+			getSetting.mockImplementation( ( key, fallback ) =>
+				'postnl-for-woocommerce-blocks_data' === key
+					? { ...postnlData, supported_shipping_methods: emptySetting }
+					: fallback
+			);
+		} );
+
+		it( 'hides the options for Flat rate, the same as the classic checkout', async () => {
+			const { container } = renderBlock();
+			await runLookupDebounce();
+
+			expect( axios.post ).not.toHaveBeenCalled();
+			expect(
+				container.querySelector( '.postnl_checkout_tab_list' )
+			).toBeNull();
+		} );
+
+		it( 'shows the options for the PostNL shipping method', async () => {
+			cart.rateId = OTHER_LINKED;
+			const { container } = renderBlock();
+			await runLookupDebounce();
+
+			expect( axios.post ).toHaveBeenCalledTimes( 1 );
+			expect(
+				container.querySelector( '.postnl_checkout_tab_list' )
+			).not.toBeNull();
+		} );
 	} );
 } );

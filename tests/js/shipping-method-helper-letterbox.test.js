@@ -17,6 +17,9 @@ describe( 'Shipping Method Helper - letterbox rates', () => {
 		expect(
 			isSupportedShippingMethod( 'postnl:4:letterbox', supported )
 		).toBe( true );
+		expect(
+			isSupportedShippingMethod( 'flat_rate:1:letterbox_48', supported )
+		).toBe( true );
 	} );
 
 	it( 'treats a letterbox rate on an unlinked method as unlinked', () => {

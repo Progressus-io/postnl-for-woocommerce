@@ -908,6 +908,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 		global $wp_meta_boxes;
 
 		require_once ABSPATH . 'wp-admin/includes/template.php';
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
 
 		$handler = $this->make_handler( Single::class );
 		$screen  = Utils::get_order_screen_id();
@@ -992,6 +993,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 		global $wp_meta_boxes;
 
 		require_once ABSPATH . 'wp-admin/includes/template.php';
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
 
 		$order  = $this->add_existing_label( $this->make_order( 'local_pickup' ) );
 		$single = $this->make_handler( Single::class );

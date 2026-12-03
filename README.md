@@ -27,6 +27,9 @@ PostNL’s official extension for WooCommerce on WordPress. Manage your national
 
 ## Changelog
 
+### 5.9.15
+* Fix: Speed up the checkout and the shipping zones screen when many shipping zones use PostNL.
+
 ### 5.9.14
 * Fix: Belgian stores now get delivery options in the Delivery tab.
 * Fix: Local pickup orders no longer get PostNL delivery options, a PostNL product, a label or the Label & Tracking box.

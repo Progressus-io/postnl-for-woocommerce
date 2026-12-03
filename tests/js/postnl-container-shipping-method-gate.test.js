@@ -41,6 +41,7 @@ const postnlData = {
 
 const cart = {
 	rateId: LINKED,
+	extraPackageRateIds: [],
 	address: null,
 };
 
@@ -65,18 +66,19 @@ function makeAddress() {
  * @return {Object} Selectors.
  */
 function mockSelect() {
+	const packageRates = ( selectedId ) => ( {
+		shipping_rates: [ LINKED, UNLINKED, OTHER_LINKED ].map( ( id ) => ( {
+			rate_id: id,
+			selected: id === selectedId,
+			price: '500',
+			currency_minor_unit: 2,
+		} ) ),
+	} );
 	return {
 		getCartData: () => ( {
-			shippingRates: [
-				{
-					shipping_rates: [ LINKED, UNLINKED, OTHER_LINKED ].map( ( id ) => ( {
-						rate_id: id,
-						selected: id === cart.rateId,
-						price: '500',
-						currency_minor_unit: 2,
-					} ) ),
-				},
-			],
+			shippingRates: [ cart.rateId, ...cart.extraPackageRateIds ].map(
+				packageRates
+			),
 		} ),
 		getCartTotals: () => ( { shipping_total: '500' } ),
 		getCustomerData: () => ( { shippingAddress: cart.address } ),
@@ -106,6 +108,7 @@ describe( 'PostNL Container Block - shipping method gate', () => {
 	beforeEach( () => {
 		jest.useFakeTimers();
 		cart.rateId = LINKED;
+		cart.extraPackageRateIds = [];
 		cart.address = makeAddress();
 
 		getSetting.mockImplementation( ( key, fallback ) =>
@@ -321,6 +324,19 @@ describe( 'PostNL Container Block - shipping method gate', () => {
 		expect(
 			container.querySelector( '.postnl_checkout_tab_list' )
 		).not.toBeNull();
+	} );
+
+	it( 'follows the first package when a second package ships with a linked method', async () => {
+		// Same as the classic checkout, which reads shipping_method[0].
+		cart.rateId = UNLINKED;
+		cart.extraPackageRateIds = [ LINKED ];
+		const { container } = renderBlock();
+		await runLookupDebounce();
+
+		expect( axios.post ).not.toHaveBeenCalled();
+		expect(
+			container.querySelector( '.postnl_checkout_tab_list' )
+		).toBeNull();
 	} );
 
 	describe( 'with no method linked in the settings', () => {

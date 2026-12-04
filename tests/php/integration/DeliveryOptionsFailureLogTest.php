@@ -523,4 +523,29 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 		$this->assertStringContainsString( 'on the blocks checkout (code 401)', $messages[1] );
 		$this->assertStringContainsString( 'on the blocks checkout (code 503)', $messages[2] );
 	}
+
+	/**
+	 * @testdox Blocks endpoint answers a lookup that throws an \Error with lookup_failed and logs it.
+	 */
+	public function test_blocks_logs_and_flags_a_lookup_error(): void {
+		$throw_error = static function () {
+			throw new \TypeError( 'Lookup broke' );
+		};
+		add_filter( 'pre_http_request', $throw_error, 5 );
+
+		try {
+			$response = $this->run_blocks();
+		} finally {
+			remove_filter( 'pre_http_request', $throw_error, 5 );
+		}
+
+		$failures = $this->logged_failures();
+
+		$this->assertTrue( $response['success'] );
+		$this->assertFalse( $response['data']['show_container'] );
+		$this->assertTrue( $response['data']['lookup_failed'] ?? false );
+		$this->assertSame( 'Failed to fetch delivery options.', $response['data']['message'] );
+		$this->assertCount( 1, $failures );
+		$this->assertStringContainsString( 'on the blocks checkout (code 0): Lookup broke', $failures[0]['message'] );
+	}
 }

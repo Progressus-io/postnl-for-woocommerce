@@ -230,4 +230,109 @@ describe( 'PostNL Container Block: Local pickup', () => {
 		expect( queryByTestId( 'delivery-day' ) ).toBeNull();
 		expect( batchSetExtensionData ).not.toHaveBeenCalled();
 	} );
+
+	describe( 'with failing lookups', () => {
+		const failedLookup = {
+			data: {
+				success: true,
+				data: {
+					message: 'Failed to fetch delivery options.',
+					show_container: false,
+					lookup_failed: true,
+					delivery_options: [],
+					dropoff_options: [],
+				},
+			},
+		};
+
+		/**
+		 * Let several debounced lookups run, re-rendering between them like later cart updates.
+		 *
+		 * @param {Function} rerender Testing Library rerender.
+		 * @param {number}   rounds   Number of debounce windows to run.
+		 */
+		async function settleRetries( rerender, rounds ) {
+			for ( let round = 0; round < rounds; round++ ) {
+				rerender( <Block { ...props } /> );
+				await flushLookup();
+			}
+		}
+
+		it( 'stops retrying an address after the retry budget, so a failing lookup does not loop', async () => {
+			axios.post.mockResolvedValue( failedLookup );
+
+			const { rerender } = render( <Block { ...props } /> );
+			await flushLookup();
+			await settleRetries( rerender, 5 );
+
+			// The first lookup plus two retries.
+			expect( axios.post ).toHaveBeenCalledTimes( 3 );
+		} );
+
+		it( 'looks up again after a switch to Local pickup and back, even when the retry budget is spent', async () => {
+			axios.post.mockResolvedValue( failedLookup );
+
+			const { queryByTestId, rerender } = render(
+				<Block { ...props } />
+			);
+			await flushLookup();
+			await settleRetries( rerender, 5 );
+			expect( axios.post ).toHaveBeenCalledTimes( 3 );
+
+			state.method = 'pickup_location';
+			await settleRetries( rerender, 1 );
+			expect( axios.post ).toHaveBeenCalledTimes( 3 );
+
+			axios.post.mockResolvedValue( {
+				data: {
+					success: true,
+					data: {
+						show_container: true,
+						is_delivery_days_enabled: true,
+						delivery_options: testUtils.createMockDeliveryOptions( 2 ),
+						dropoff_options: testUtils.createMockDropoffOptions( 2 ),
+					},
+				},
+			} );
+			state.method = 'flat_rate';
+			await settleRetries( rerender, 1 );
+
+			expect( axios.post ).toHaveBeenCalledTimes( 4 );
+			expect( queryByTestId( 'delivery-day' ) ).not.toBeNull();
+		} );
+
+		it( 'keeps the options hidden when a lookup fails after the switch to Local pickup, and looks up once on the way back', async () => {
+			let rejectLookup;
+			axios.post.mockReturnValueOnce(
+				new Promise( ( resolve, reject ) => {
+					rejectLookup = reject;
+				} )
+			);
+
+			const { queryByTestId, rerender } = render(
+				<Block { ...props } />
+			);
+			await act( async () => {
+				jest.advanceTimersByTime( 1600 );
+			} );
+
+			state.method = 'pickup_location';
+			rerender( <Block { ...props } /> );
+
+			await act( async () => {
+				rejectLookup( new Error( 'Network Error' ) );
+				await Promise.resolve();
+			} );
+			await settleRetries( rerender, 2 );
+
+			expect( queryByTestId( 'delivery-day' ) ).toBeNull();
+			expect( axios.post ).toHaveBeenCalledTimes( 1 );
+
+			state.method = 'flat_rate';
+			await settleRetries( rerender, 2 );
+
+			expect( axios.post ).toHaveBeenCalledTimes( 2 );
+			expect( queryByTestId( 'delivery-day' ) ).not.toBeNull();
+		} );
+	} );
 } );

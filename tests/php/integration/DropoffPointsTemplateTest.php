@@ -35,15 +35,30 @@ class DropoffPointsTemplateTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Render the template with one pickup point and return its output.
+	 * @testdox A render without pickup points prints nothing, and a later render in the same request still shows the points.
 	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_empty_render_then_full_render(): void {
+		$empty = $this->render_template( false );
+		$full  = $this->render_template();
+
+		$this->assertSame( '', $empty );
+		$this->assertStringContainsString( 'data-partner_id="PNPNL-01"', $full );
+	}
+
+	/**
+	 * Render the template and return its output.
+	 *
+	 * @param bool $with_points Whether to pass one pickup point or none.
 	 * @return string
 	 */
-	private function render_template(): string {
+	private function render_template( bool $with_points = true ): string {
 		$data = array(
 			'field_name'      => 'postnl_dropoff_points',
 			'value'           => '',
-			'dropoff_options' => array(
+			'dropoff_options' => ! $with_points ? array() : array(
 				array(
 					'partner_id' => 'PNPNL-01',
 					'loc_code'   => '123456',

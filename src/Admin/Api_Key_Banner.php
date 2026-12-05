@@ -38,6 +38,13 @@ class Api_Key_Banner {
 	protected $visible_banner = null;
 
 	/**
+	 * The plugin's Dutch (Netherlands) translation file, read when a Dutch (Belgium) admin sees the banner.
+	 *
+	 * @var \WP_Translation_File|false|null
+	 */
+	protected $dutch_translations = null;
+
+	/**
 	 * Register hooks.
 	 */
 	public function __construct() {
@@ -207,6 +214,8 @@ class Api_Key_Banner {
 		if ( '' === $banner ) {
 			return;
 		}
+
+		add_filter( 'gettext_postnl-for-woocommerce', array( $this, 'translate_for_belgium' ), 10, 2 );
 		?>
 		<div class="notice notice-warning postnl-new-api-key-banner" data-banner="<?php echo esc_attr( $banner ); ?>" data-nonce="<?php echo esc_attr( wp_create_nonce( self::NONCE_ACTION ) ); ?>">
 			<p><strong><?php esc_html_e( 'PostNL:', 'postnl-for-woocommerce' ); ?></strong> <?php echo esc_html( $this->get_message( $banner ) ); ?></p>
@@ -220,6 +229,45 @@ class Api_Key_Banner {
 			</p>
 		</div>
 		<?php
+		remove_filter( 'gettext_postnl-for-woocommerce', array( $this, 'translate_for_belgium' ), 10 );
+	}
+
+	/**
+	 * Give Dutch (Belgium) admins the Dutch (Netherlands) banner copy, since the plugin ships no nl_BE translation.
+	 *
+	 * Hooked only while the banner renders, so the rest of the plugin keeps its 5.9.14 language.
+	 *
+	 * @since 5.9.15
+	 *
+	 * @param string $translation Translated text.
+	 * @param string $text        Source text.
+	 *
+	 * @return string
+	 */
+	public function translate_for_belgium( $translation, $text ) {
+		if ( $translation !== $text || 'nl_BE' !== determine_locale() ) {
+			return $translation;
+		}
+
+		$file  = $this->get_dutch_translations();
+		$dutch = $file ? $file->translate( $text ) : false;
+
+		return is_string( $dutch ) && '' !== $dutch ? $dutch : $translation;
+	}
+
+	/**
+	 * The plugin's Dutch (Netherlands) translation file, read once per request.
+	 *
+	 * @since 5.9.15
+	 *
+	 * @return \WP_Translation_File|false
+	 */
+	protected function get_dutch_translations() {
+		if ( null === $this->dutch_translations ) {
+			$this->dutch_translations = \WP_Translation_File::create( POSTNL_WC_PLUGIN_DIR_PATH . '/languages/postnl-for-woocommerce-nl_NL.mo' );
+		}
+
+		return $this->dutch_translations;
 	}
 
 	/**

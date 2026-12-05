@@ -125,6 +125,14 @@ export const Block = ( { checkoutExtensionData } ) => {
 		[ CART_STORE_KEY ]
 	);
 
+	const isRateBeingSelected = useSelect(
+		( select ) => {
+			const store = select( CART_STORE_KEY );
+			return !! store?.isShippingRateBeingSelected?.();
+		},
+		[ CART_STORE_KEY ]
+	);
+
 	const selectedShippingFee = useSelect(
 		( select ) => {
 			const store = select( CART_STORE_KEY );
@@ -510,6 +518,11 @@ export const Block = ( { checkoutExtensionData } ) => {
 		}
 		wasMethodSupported.current = true;
 
+		// Until the rate save finishes, the lookup would read the previous method from the session.
+		if ( isRateBeingSelected ) {
+			return;
+		}
+
 		if (
 			! shippingAddress ||
 			isEmpty( shippingAddress.postcode ) ||
@@ -684,6 +697,7 @@ export const Block = ( { checkoutExtensionData } ) => {
 		shippingAddress,
 		selectedRateId,
 		rateRefreshToken,
+		isRateBeingSelected,
 		postnlData.ajax_url,
 		postnlData.nonce,
 		postnlData.is_nl_address_enabled,

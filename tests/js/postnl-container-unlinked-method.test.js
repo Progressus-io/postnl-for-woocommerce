@@ -46,6 +46,7 @@ jest.mock( '../../client/utils/extension-data-helper', () => ( {
  */
 const state = {
 	method: 'flat_rate',
+	rateBeingSelected: false,
 };
 
 /**
@@ -81,6 +82,7 @@ const stores = {
 	'wc/store/cart': {
 		getCartData: () => ( { shippingRates: shippingRates() } ),
 		getCartTotals: () => ( { shipping_total: 0 } ),
+		isShippingRateBeingSelected: () => state.rateBeingSelected,
 		getCustomerData: () => ( {
 			shippingAddress: {
 				country: 'NL',
@@ -126,6 +128,7 @@ describe( 'PostNL Container Block: unlinked shipping method', () => {
 	beforeEach( () => {
 		jest.useFakeTimers();
 		state.method = 'flat_rate';
+		state.rateBeingSelected = false;
 
 		useSelect.mockImplementation( ( callback ) =>
 			callback( ( key ) => stores[ key ] )
@@ -210,6 +213,43 @@ describe( 'PostNL Container Block: unlinked shipping method', () => {
 		await flushLookup();
 
 		expect( axios.post ).toHaveBeenCalledTimes( 2 );
+		expect( queryByTestId( 'delivery-day' ) ).not.toBeNull();
+	} );
+
+	it( 'waits for the rate save on a switch back, then looks up once with the new method', async () => {
+		const lookups = [];
+		axios.post.mockImplementation( () => {
+			lookups.push( {
+				method: state.method,
+				rateBeingSelected: state.rateBeingSelected,
+			} );
+			return Promise.resolve( lookupResponse );
+		} );
+
+		const { queryByTestId, rerender } = render( <Block { ...props } /> );
+		await flushLookup();
+
+		state.method = 'free_shipping';
+		rerender( <Block { ...props } /> );
+		await flushLookup();
+
+		state.method = 'flat_rate';
+		state.rateBeingSelected = true;
+		rerender( <Block { ...props } /> );
+		await flushLookup();
+		await flushLookup();
+
+		expect( lookups ).toHaveLength( 1 );
+
+		state.rateBeingSelected = false;
+		rerender( <Block { ...props } /> );
+		await flushLookup();
+		await flushLookup();
+
+		expect( lookups ).toEqual( [
+			{ method: 'flat_rate', rateBeingSelected: false },
+			{ method: 'flat_rate', rateBeingSelected: false },
+		] );
 		expect( queryByTestId( 'delivery-day' ) ).not.toBeNull();
 	} );
 } );

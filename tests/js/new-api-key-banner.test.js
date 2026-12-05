@@ -5,6 +5,7 @@
 describe( 'New API key banner', () => {
 	let handlers;
 	let banner;
+	let closest;
 	let post;
 
 	/**
@@ -19,10 +20,11 @@ describe( 'New API key banner', () => {
 	beforeEach( () => {
 		handlers = {};
 		banner = {
-			data: jest.fn( () => 'nonce-123' ),
+			data: jest.fn( ( key ) => ( key === 'nonce' ? 'nonce-123' : undefined ) ),
 			fadeOut: jest.fn( ( duration, done ) => done.call( banner ) ),
 			remove: jest.fn(),
 		};
+		closest = jest.fn( () => banner );
 		post = jest.fn( () => ( { always: ( done ) => done() } ) );
 
 		const $ = jest.fn( ( target ) => {
@@ -36,7 +38,7 @@ describe( 'New API key banner', () => {
 			if ( target === banner ) {
 				return banner;
 			}
-			return { closest: () => banner };
+			return { closest };
 		} );
 		$.post = post;
 
@@ -69,6 +71,8 @@ describe( 'New API key banner', () => {
 		} );
 
 		expect( preventDefault ).toHaveBeenCalled();
+		expect( closest ).toHaveBeenCalledWith( '.postnl-new-api-key-banner' );
+		expect( banner.data ).toHaveBeenCalledWith( 'nonce' );
 		expect( post ).toHaveBeenCalledWith( '/wp-admin/admin-ajax.php', {
 			action: 'postnl_api_key_banner_remind_later',
 			nonce: 'nonce-123',

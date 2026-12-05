@@ -25,13 +25,6 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 	const NEW_KEY = 'NEW-KEY-456';
 
 	/**
-	 * Banners created by the test, unhooked on teardown.
-	 *
-	 * @var Api_Key_Banner[]
-	 */
-	private $banners = array();
-
-	/**
 	 * Users created by the test, deleted on teardown.
 	 *
 	 * @var int[]
@@ -39,7 +32,7 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 	private $user_ids = array();
 
 	/**
-	 * Settings state restored on teardown.
+	 * Global state restored on teardown.
 	 *
 	 * @var array<string, mixed>
 	 */
@@ -59,8 +52,14 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 			'country'        => get_option( 'woocommerce_default_country' ),
 			'validated_hash' => get_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION ),
 			'settings'       => Settings::get_instance()->settings,
-			'screen'         => $GLOBALS['current_screen'] ?? null,
 			'user'           => get_current_user_id(),
+			'get'            => $_GET,
+			'request'        => $_REQUEST,
+			'globals'        => array(
+				'current_screen' => $GLOBALS['current_screen'] ?? null,
+				'typenow'        => $GLOBALS['typenow'] ?? null,
+				'taxnow'         => $GLOBALS['taxnow'] ?? null,
+			),
 		);
 
 		update_option( 'woocommerce_default_country', 'NL' );
@@ -71,25 +70,26 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 	 * Tear down test fixtures.
 	 */
 	protected function tearDown(): void {
-		foreach ( $this->banners as $banner ) {
-			remove_action( 'admin_notices', array( $banner, 'maybe_render' ) );
-			remove_action( 'admin_enqueue_scripts', array( $banner, 'enqueue_assets' ) );
-			remove_action( 'wp_ajax_' . Api_Key_Banner::AJAX_ACTION, array( $banner, 'handle_ajax_remind_later' ) );
-		}
-
-		remove_all_filters( 'postnl_api_key_banner_final_reminder' );
-		remove_all_filters( 'wp_doing_ajax' );
-		remove_all_filters( 'wp_die_ajax_handler' );
+		remove_filter( 'postnl_api_key_banner_final_reminder_enabled', '__return_true' );
 		wp_dequeue_script( 'postnl-new-api-key-banner' );
-		unset( $_GET['section'], $_GET['action'], $_REQUEST['nonce'] );
+		wp_deregister_script( 'postnl-new-api-key-banner' );
+
+		$_GET     = $this->backup['get'];
+		$_REQUEST = $this->backup['request'];
+
+		foreach ( $this->backup['globals'] as $name => $value ) {
+			if ( null === $value ) {
+				unset( $GLOBALS[ $name ] );
+			} else {
+				$GLOBALS[ $name ] = $value;
+			}
+		}
 
 		wp_set_current_user( $this->backup['user'] );
 
 		foreach ( $this->user_ids as $user_id ) {
 			wp_delete_user( $user_id );
 		}
-
-		$GLOBALS['current_screen'] = $this->backup['screen'];
 
 		Settings::get_instance()->settings = $this->backup['settings'];
 		update_option( 'woocommerce_default_country', $this->backup['country'] );
@@ -164,39 +164,85 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 	 * @param array  $query     Query arguments for the request.
 	 */
 	private function go_to_screen( string $screen_id, array $query = array() ): void {
-		unset( $_GET['section'], $_GET['action'] );
-
-		foreach ( $query as $key => $value ) {
-			$_GET[ $key ] = $value;
-		}
+		$_GET = array_merge( $this->backup['get'], $query );
 
 		set_current_screen( $screen_id );
 	}
 
 	/**
-	 * Create a banner for the current request.
+	 * Run a callback with a fresh banner hooked onto otherwise empty banner hooks.
 	 *
-	 * @return Api_Key_Banner
+	 * Firing the real hooks proves the banner registers its callbacks, while
+	 * emptying them first keeps WooCommerce's admin callbacks out of the test.
+	 *
+	 * @param callable $callback Receives the banner.
+	 *
+	 * @return mixed What the callback returns.
 	 */
-	private function make_banner(): Api_Key_Banner {
-		$banner          = new Api_Key_Banner();
-		$this->banners[] = $banner;
+	private function with_banner( callable $callback ) {
+		global $wp_filter;
 
-		return $banner;
+		$hooks = array( 'admin_notices', 'admin_enqueue_scripts', 'wp_ajax_' . Api_Key_Banner::AJAX_ACTION );
+		$saved = array();
+
+		foreach ( $hooks as $hook ) {
+			$saved[ $hook ] = $wp_filter[ $hook ] ?? null;
+			unset( $wp_filter[ $hook ] );
+		}
+
+		try {
+			return $callback( new Api_Key_Banner() );
+		} finally {
+			foreach ( $saved as $hook => $original ) {
+				if ( null === $original ) {
+					unset( $wp_filter[ $hook ] );
+				} else {
+					$wp_filter[ $hook ] = $original;
+				}
+			}
+		}
 	}
 
 	/**
-	 * Render the banner for the current request.
+	 * A banner whose hooks are already removed again.
+	 *
+	 * @return Api_Key_Banner
+	 */
+	private function banner(): Api_Key_Banner {
+		return $this->with_banner(
+			static function ( Api_Key_Banner $banner ) {
+				return $banner;
+			}
+		);
+	}
+
+	/**
+	 * Render the banner through the admin_notices action.
 	 *
 	 * @return string
 	 */
 	private function render(): string {
-		$banner = $this->make_banner();
+		return $this->with_banner(
+			static function () {
+				ob_start();
+				do_action( 'admin_notices' );
 
-		ob_start();
-		$banner->maybe_render();
+				return (string) ob_get_clean();
+			}
+		);
+	}
 
-		return (string) ob_get_clean();
+	/**
+	 * Run the admin_enqueue_scripts action for a screen.
+	 *
+	 * @param string $hook_suffix Admin page hook.
+	 */
+	private function enqueue( string $hook_suffix ): void {
+		$this->with_banner(
+			static function () use ( $hook_suffix ) {
+				do_action( 'admin_enqueue_scripts', $hook_suffix );
+			}
+		);
 	}
 
 	/**
@@ -245,6 +291,49 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Call the AJAX action, turning wp_die() into an exception.
+	 *
+	 * @param string $nonce Nonce to send.
+	 *
+	 * @return array{output: string, die: mixed} The JSON printed and the message passed to wp_die().
+	 */
+	private function call_remind_later_ajax( string $nonce ): array {
+		$die_message = null;
+		$die_handler = static function () use ( &$die_message ) {
+			return static function ( $message ) use ( &$die_message ) {
+				$die_message = $message;
+				throw new RuntimeException( 'wp_die' );
+			};
+		};
+
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_die_ajax_handler', $die_handler );
+		$_REQUEST['nonce'] = $nonce;
+
+		ob_start();
+		try {
+			$this->with_banner(
+				static function () {
+					do_action( 'wp_ajax_' . Api_Key_Banner::AJAX_ACTION );
+				}
+			);
+		} catch ( RuntimeException $e ) {
+			if ( 'wp_die' !== $e->getMessage() ) {
+				throw $e;
+			}
+		} finally {
+			$output = (string) ob_get_clean();
+			remove_filter( 'wp_doing_ajax', '__return_true' );
+			remove_filter( 'wp_die_ajax_handler', $die_handler );
+		}
+
+		return array(
+			'output' => $output,
+			'die'    => $die_message,
+		);
+	}
+
+	/**
 	 * @testdox NewKey $state shows the matching banner on the orders list.
 	 * @dataProvider state_provider
 	 *
@@ -263,12 +352,17 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 			return;
 		}
 
+		$this->assertStringContainsString( 'class="notice notice-warning postnl-new-api-key-banner"', $html );
 		$this->assertStringContainsString( 'data-banner="' . $expected . '"', $html );
 		$this->assertStringContainsString( $copy, $html );
 		$this->assertStringContainsString( 'href="' . Settings::SELF_SERVICE_URL . '"', $html );
 		$this->assertStringContainsString( 'Request API key', $html );
+		$this->assertStringContainsString( 'class="button button-secondary postnl-new-api-key-remind"', $html );
 		$this->assertStringContainsString( 'Remind me later', $html );
 		$this->assertStringNotContainsString( 'Dismiss', $html, 'The banner has no dismiss button.' );
+
+		$this->assertSame( 1, preg_match( '/data-nonce="([^"]+)"/', $html, $nonce ) );
+		$this->assertNotFalse( wp_verify_nonce( $nonce[1], Api_Key_Banner::NONCE_ACTION ), 'The button sends a valid nonce.' );
 	}
 
 	/**
@@ -298,7 +392,7 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 
 		$this->assertSame( $expected, $this->rendered_banner(), 'Before the switch.' );
 
-		add_filter( 'postnl_api_key_banner_final_reminder', '__return_true' );
+		add_filter( 'postnl_api_key_banner_final_reminder_enabled', '__return_true' );
 
 		$this->assertSame( '' === $expected ? '' : Api_Key_Banner::BANNER_FINAL_REMINDER, $this->rendered_banner(), 'After the switch.' );
 	}
@@ -397,13 +491,13 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 		$this->go_to_screen( 'woocommerce_page_wc-orders' );
 		$user_id = get_current_user_id();
 
-		$this->make_banner()->remind_later( $user_id );
+		$this->banner()->remind_later( $user_id );
 		$this->assertSame( '', $this->rendered_banner(), 'Hidden right after the click.' );
 
-		update_user_meta( $user_id, Api_Key_Banner::META_REMIND_LATER, time() - DAY_IN_SECONDS + MINUTE_IN_SECONDS );
+		$this->assertNotFalse( update_user_option( $user_id, Api_Key_Banner::USER_OPTION_REMIND_LATER, time() - DAY_IN_SECONDS + MINUTE_IN_SECONDS ) );
 		$this->assertSame( '', $this->rendered_banner(), 'Still hidden a minute before 24 hours.' );
 
-		update_user_meta( $user_id, Api_Key_Banner::META_REMIND_LATER, time() - DAY_IN_SECONDS - 1 );
+		$this->assertNotFalse( update_user_option( $user_id, Api_Key_Banner::USER_OPTION_REMIND_LATER, time() - DAY_IN_SECONDS - 1 ) );
 		$this->assertSame( Api_Key_Banner::BANNER_REQUEST_KEY, $this->rendered_banner(), 'Back after 24 hours.' );
 	}
 
@@ -414,7 +508,7 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 		$this->set_new_key_state( 'Same' );
 		$this->go_to_screen( 'edit-shop_order' );
 
-		$this->make_banner()->remind_later( get_current_user_id() );
+		$this->banner()->remind_later( get_current_user_id() );
 		$this->assertSame( '', $this->rendered_banner() );
 
 		wp_set_current_user( $this->create_user( 'shop_manager' ) );
@@ -429,10 +523,10 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 		$this->go_to_screen( 'edit-shop_order' );
 		$user = wp_get_current_user();
 
-		$this->make_banner()->remind_later( $user->ID );
+		$this->banner()->remind_later( $user->ID );
 		do_action( 'wp_login', $user->user_login, $user );
 
-		$this->assertNotEmpty( get_user_meta( $user->ID, Api_Key_Banner::META_REMIND_LATER, true ) );
+		$this->assertNotEmpty( get_user_option( Api_Key_Banner::USER_OPTION_REMIND_LATER, $user->ID ) );
 		$this->assertSame( '', $this->rendered_banner() );
 	}
 
@@ -444,8 +538,8 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 		$this->go_to_screen( 'woocommerce_page_wc-settings', array( 'section' => 'postnl' ) );
 		$user_id = get_current_user_id();
 
-		update_user_meta( $user_id, 'postnl_new_api_key_banner_dismissed', 1 );
-		update_user_meta( $user_id, 'postnl_new_api_key_banner_remind_later', time() );
+		$this->assertNotFalse( update_user_meta( $user_id, 'postnl_new_api_key_banner_dismissed', 1 ) );
+		$this->assertNotFalse( update_user_meta( $user_id, 'postnl_new_api_key_banner_remind_later', time() ) );
 
 		$this->assertSame( Api_Key_Banner::BANNER_REQUEST_KEY, $this->rendered_banner() );
 	}
@@ -457,45 +551,17 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 		$this->set_new_key_state( 'No' );
 
 		$this->go_to_screen( 'dashboard' );
-		$this->make_banner()->enqueue_assets( 'index.php' );
+		$this->enqueue( 'index.php' );
 		$this->assertFalse( wp_script_is( 'postnl-new-api-key-banner' ), 'Not on the dashboard.' );
 
 		$this->set_new_key_state( 'Yes' );
 		$this->go_to_screen( 'edit-shop_order' );
-		$this->make_banner()->enqueue_assets( 'edit.php' );
+		$this->enqueue( 'edit.php' );
 		$this->assertFalse( wp_script_is( 'postnl-new-api-key-banner' ), 'Not once the new key is in place.' );
 
 		$this->set_new_key_state( 'Entered' );
-		$this->make_banner()->enqueue_assets( 'edit.php' );
+		$this->enqueue( 'edit.php' );
 		$this->assertTrue( wp_script_is( 'postnl-new-api-key-banner' ), 'On the orders list with a banner.' );
-	}
-
-	/**
-	 * Call the AJAX handler, turning wp_die() into an exception.
-	 *
-	 * @param string $nonce Nonce to send.
-	 */
-	private function call_remind_later_ajax( string $nonce ): void {
-		add_filter( 'wp_doing_ajax', '__return_true' );
-		add_filter(
-			'wp_die_ajax_handler',
-			static function () {
-				return static function () {
-					throw new RuntimeException( 'wp_die' );
-				};
-			}
-		);
-
-		$_REQUEST['nonce'] = $nonce;
-
-		ob_start();
-		try {
-			$this->make_banner()->handle_ajax_remind_later();
-		} catch ( RuntimeException $e ) {
-			unset( $e );
-		} finally {
-			ob_end_clean();
-		}
 	}
 
 	/**
@@ -505,20 +571,43 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 		$user_id = get_current_user_id();
 		$before  = time();
 
-		$this->call_remind_later_ajax( wp_create_nonce( Api_Key_Banner::NONCE_ACTION ) );
+		$response = $this->call_remind_later_ajax( wp_create_nonce( Api_Key_Banner::NONCE_ACTION ) );
 
-		$stored = (int) get_user_meta( $user_id, Api_Key_Banner::META_REMIND_LATER, true );
+		$this->assertSame( array( 'success' => true ), json_decode( $response['output'], true ) );
+
+		$stored = (int) get_user_option( Api_Key_Banner::USER_OPTION_REMIND_LATER, $user_id );
 		$this->assertGreaterThanOrEqual( $before, $stored );
 		$this->assertLessThanOrEqual( time(), $stored );
 	}
 
 	/**
-	 * @testdox The Remind me later AJAX call needs a valid nonce.
+	 * @testdox The Remind me later AJAX call is refused without a valid nonce.
 	 */
 	public function test_remind_later_ajax_needs_a_valid_nonce(): void {
-		$this->call_remind_later_ajax( 'invalid' );
+		$response = $this->call_remind_later_ajax( 'invalid' );
 
-		$this->assertSame( '', get_user_meta( get_current_user_id(), Api_Key_Banner::META_REMIND_LATER, true ) );
+		$this->assertSame( -1, $response['die'], 'check_ajax_referer() stops the request.' );
+		$this->assertSame( '', $response['output'] );
+		$this->assertFalse( get_user_option( Api_Key_Banner::USER_OPTION_REMIND_LATER, get_current_user_id() ) );
+	}
+
+	/**
+	 * @testdox The Remind me later AJAX call is refused for users who cannot manage WooCommerce, even with a valid nonce.
+	 */
+	public function test_remind_later_ajax_needs_manage_woocommerce(): void {
+		$user_id = $this->create_user( 'editor', false );
+		wp_set_current_user( $user_id );
+
+		$response = $this->call_remind_later_ajax( wp_create_nonce( Api_Key_Banner::NONCE_ACTION ) );
+
+		$this->assertSame(
+			array(
+				'success' => false,
+				'data'    => array( 'message' => 'forbidden' ),
+			),
+			json_decode( $response['output'], true )
+		);
+		$this->assertFalse( get_user_option( Api_Key_Banner::USER_OPTION_REMIND_LATER, $user_id ) );
 	}
 
 	/**
@@ -535,7 +624,7 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 		$this->go_to_screen( 'edit-shop_order' );
 
 		if ( $final_reminder ) {
-			add_filter( 'postnl_api_key_banner_final_reminder', '__return_true' );
+			add_filter( 'postnl_api_key_banner_final_reminder_enabled', '__return_true' );
 		}
 
 		$html = $this->render_in_locale( $locale );
@@ -544,6 +633,7 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 		$this->assertStringContainsString( 'API-key aanvragen', $html );
 		$this->assertStringContainsString( 'Herinner me later', $html );
 		$this->assertStringNotContainsString( 'Request API key', $html );
+		$this->assertStringNotContainsStringIgnoringCase( 'september', $html );
 	}
 
 	/**

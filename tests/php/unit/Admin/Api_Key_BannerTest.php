@@ -15,6 +15,7 @@ use Brain\Monkey\Functions;
 use Mockery;
 use PostNLWooCommerce\Admin\Api_Key_Banner;
 use PostNLWooCommerce\Tests\UnitTestCase;
+use ReflectionMethod;
 
 /**
  * @covers \PostNLWooCommerce\Admin\Api_Key_Banner
@@ -41,6 +42,20 @@ class Api_Key_BannerTest extends UnitTestCase {
 		Functions\stubs( array( '__' ) );
 
 		$this->sut = new Api_Key_Banner();
+	}
+
+	/**
+	 * The banner copy for a banner type.
+	 *
+	 * @param string $banner Banner type.
+	 *
+	 * @return string
+	 */
+	private function message( string $banner ): string {
+		$method = new ReflectionMethod( Api_Key_Banner::class, 'get_message' );
+		$method->setAccessible( true );
+
+		return $method->invoke( $this->sut, $banner );
 	}
 
 	/**
@@ -101,10 +116,10 @@ class Api_Key_BannerTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox The final reminder can be switched on with the postnl_api_key_banner_final_reminder filter.
+	 * @testdox The final reminder can be switched on with the postnl_api_key_banner_final_reminder_enabled filter.
 	 */
 	public function test_final_reminder_can_be_switched_on_with_a_filter(): void {
-		Filters\expectApplied( 'postnl_api_key_banner_final_reminder' )->once()->with( false )->andReturn( true );
+		Filters\expectApplied( 'postnl_api_key_banner_final_reminder_enabled' )->once()->with( false )->andReturn( true );
 
 		$this->assertTrue( $this->sut->is_final_reminder_enabled() );
 	}
@@ -113,15 +128,15 @@ class Api_Key_BannerTest extends UnitTestCase {
 	 * @testdox Remind me later hides the banner for 24 hours after the click.
 	 * @dataProvider remind_later_provider
 	 *
-	 * @param mixed $stored   Stored user meta value.
+	 * @param mixed $stored   Stored user option value.
 	 * @param bool  $expected Whether the banner is hidden.
 	 */
 	public function test_remind_later_hides_the_banner_for_24_hours( $stored, bool $expected ): void {
 		$stored = is_callable( $stored ) ? $stored() : $stored;
 
-		Functions\expect( 'get_user_meta' )
+		Functions\expect( 'get_user_option' )
 			->once()
-			->with( 7, Api_Key_Banner::META_REMIND_LATER, true )
+			->with( Api_Key_Banner::USER_OPTION_REMIND_LATER, 7 )
 			->andReturn( $stored );
 
 		$this->assertSame( $expected, $this->sut->is_reminding_later( 7 ) );
@@ -134,7 +149,8 @@ class Api_Key_BannerTest extends UnitTestCase {
 	 */
 	public static function remind_later_provider(): array {
 		return array(
-			'never clicked'           => array( '', false ),
+			'never clicked'           => array( false, false ),
+			'empty value'             => array( '', false ),
 			'clicked a minute ago'    => array( static fn() => time() - 60, true ),
 			'clicked 23h59m ago'      => array( static fn() => time() - DAY_IN_SECONDS + 60, true ),
 			'clicked exactly 24h ago' => array( static fn() => time() - DAY_IN_SECONDS, false ),
@@ -143,12 +159,12 @@ class Api_Key_BannerTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox Remind me later stores the current time in the new per-user meta key.
+	 * @testdox Remind me later stores the current time in a new per-user, per-site option.
 	 */
 	public function test_remind_later_stores_the_current_time(): void {
 		$before = time();
 
-		Functions\expect( 'update_user_meta' )
+		Functions\expect( 'update_user_option' )
 			->once()
 			->with(
 				7,
@@ -164,17 +180,17 @@ class Api_Key_BannerTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox The banner copy has no quotes or dates and writes API key without a dash.
+	 * @testdox The banner copy has no quotes, digits or month names and writes API key without a dash.
 	 * @dataProvider banner_provider
 	 *
 	 * @param string $banner Banner type.
 	 */
 	public function test_copy_has_no_quotes_dates_or_dashed_api_key( string $banner ): void {
-		$message = $this->sut->get_message( $banner );
+		$message = $this->message( $banner );
 
 		$this->assertStringContainsString( 'API key', $message );
 		$this->assertStringNotContainsString( 'API-key', $message );
-		$this->assertStringNotContainsString( 'September', $message );
+		$this->assertDoesNotMatchRegularExpression( '/\d|January|February|March|April|May|June|July|August|September|October|November|December/i', $message );
 		$this->assertDoesNotMatchRegularExpression( '/["\x{201C}\x{201D}\x{2018}\x{2019}]|\'[A-Z]/u', $message );
 	}
 
@@ -195,8 +211,8 @@ class Api_Key_BannerTest extends UnitTestCase {
 	 * @testdox Each banner has its own copy.
 	 */
 	public function test_each_banner_has_its_own_copy(): void {
-		$this->assertStringStartsWith( 'Our records show that you have not yet requested', $this->sut->get_message( Api_Key_Banner::BANNER_REQUEST_KEY ) );
-		$this->assertStringContainsString( 'filled in the old API key in the new API key field', $this->sut->get_message( Api_Key_Banner::BANNER_SAME_KEY ) );
-		$this->assertStringStartsWith( 'Please note: next week', $this->sut->get_message( Api_Key_Banner::BANNER_FINAL_REMINDER ) );
+		$this->assertStringStartsWith( 'Our records show that you have not yet requested', $this->message( Api_Key_Banner::BANNER_REQUEST_KEY ) );
+		$this->assertStringContainsString( 'filled in the old API key in the new API key field', $this->message( Api_Key_Banner::BANNER_SAME_KEY ) );
+		$this->assertStringStartsWith( 'Please note: next week', $this->message( Api_Key_Banner::BANNER_FINAL_REMINDER ) );
 	}
 }

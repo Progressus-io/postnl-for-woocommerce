@@ -9,6 +9,7 @@ declare( strict_types = 1 );
 
 namespace PostNLWooCommerce\Tests;
 
+use Brain\Monkey\Filters;
 use PostNLWooCommerce\Main;
 use ReflectionClass;
 
@@ -56,17 +57,21 @@ class MainDutchFallbackTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox The plugin hooks the fallback into PHP and script translation loading.
+	 * @testdox The plugin hooks the fallback into PHP and script translation loading with every argument it needs.
 	 */
 	public function test_fallback_is_hooked(): void {
 		if ( ! defined( 'POSTNL_WC_PLUGIN_BASENAME' ) ) {
 			define( 'POSTNL_WC_PLUGIN_BASENAME', 'postnl-for-woocommerce/postnl-for-woocommerce.php' );
 		}
 
-		$this->sut->init_hooks();
+		Filters\expectAdded( 'load_textdomain_mofile' )
+			->once()
+			->with( array( $this->sut, 'use_dutch_translation_for_belgium' ), 10, 2 );
+		Filters\expectAdded( 'load_script_translation_file' )
+			->once()
+			->with( array( $this->sut, 'use_dutch_script_translation_for_belgium' ), 10, 3 );
 
-		$this->assertNotFalse( has_filter( 'load_textdomain_mofile', array( $this->sut, 'use_dutch_translation_for_belgium' ) ) );
-		$this->assertNotFalse( has_filter( 'load_script_translation_file', array( $this->sut, 'use_dutch_script_translation_for_belgium' ) ) );
+		$this->sut->init_hooks();
 	}
 
 	/**
@@ -84,7 +89,7 @@ class MainDutchFallbackTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox Other text domains, other locales and a real nl_BE file are left alone.
+	 * @testdox Other text domains, other locales, non-string values and a real nl_BE file are left alone.
 	 */
 	public function test_other_files_are_left_alone(): void {
 		touch( "{$this->dir}/woocommerce-nl_NL.mo" );
@@ -99,6 +104,9 @@ class MainDutchFallbackTest extends UnitTestCase {
 		);
 		$this->assertFalse(
 			$this->sut->use_dutch_script_translation_for_belgium( false, 'postnl-delivery-day-integration', 'postnl-for-woocommerce' )
+		);
+		$this->assertNull(
+			$this->sut->use_dutch_translation_for_belgium( null, 'postnl-for-woocommerce' )
 		);
 
 		touch( "{$this->dir}/postnl-for-woocommerce-nl_BE.mo" );

@@ -382,6 +382,7 @@ export const Block = ( { checkoutExtensionData } ) => {
 	// Ref to store the previous shipping address
 	const previousShippingAddress = useRef( null );
 	const previousRateId = useRef( null );
+	const wasMethodSupported = useRef( true );
 	const [ rateRefreshToken, setRateRefreshToken ] = useState( 0 );
 
 	/**
@@ -497,12 +498,17 @@ export const Block = ( { checkoutExtensionData } ) => {
 			selectedRateId &&
 			! isSupportedShippingMethod( selectedRateId, supportedShippingMethods )
 		) {
-			setShowContainer( false );
-			setDeliveryOptions( [] );
-			setDropoffOptions( [] );
-			clearAllPostNLData();
+			// Clear once: the fee reset refreshes the cart, which re-runs this effect.
+			if ( wasMethodSupported.current ) {
+				wasMethodSupported.current = false;
+				setShowContainer( false );
+				setDeliveryOptions( [] );
+				setDropoffOptions( [] );
+				clearAllPostNLData();
+			}
 			return;
 		}
+		wasMethodSupported.current = true;
 
 		if (
 			! shippingAddress ||
@@ -572,6 +578,11 @@ export const Block = ( { checkoutExtensionData } ) => {
 				} )
 				.then( ( response ) => {
 					if ( isLocalPickupRef.current ) {
+						return;
+					}
+
+					// The shopper switched to an unlinked method while this lookup ran.
+					if ( ! wasMethodSupported.current ) {
 						return;
 					}
 

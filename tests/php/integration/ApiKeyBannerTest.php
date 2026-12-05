@@ -246,39 +246,48 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Render the banner with the plugin translations loaded for a locale.
+	 * Run a callback with the plugin translations loaded for a locale.
 	 *
 	 * The plugin only boots its hooks for NL and BE stores, so the textdomain path
-	 * and the nl_BE fallback are set up here when the test site booted without them.
+	 * is registered here when the test site booted without it.
+	 *
+	 * @param string   $locale   Admin locale.
+	 * @param callable $callback Runs in that locale.
+	 *
+	 * @return mixed What the callback returns.
+	 */
+	private function in_locale( string $locale, callable $callback ) {
+		$use_locale = static function () use ( $locale ) {
+			return $locale;
+		};
+
+		load_plugin_textdomain( 'postnl-for-woocommerce', false, dirname( POSTNL_WC_PLUGIN_BASENAME ) . '/languages' );
+		add_filter( 'pre_determine_locale', $use_locale );
+		unload_textdomain( 'postnl-for-woocommerce', true );
+
+		try {
+			return $callback();
+		} finally {
+			remove_filter( 'pre_determine_locale', $use_locale );
+			unload_textdomain( 'postnl-for-woocommerce', true );
+			\WP_Translation_Controller::get_instance()->set_locale( determine_locale() );
+		}
+	}
+
+	/**
+	 * Render the banner with the plugin translations loaded for a locale.
 	 *
 	 * @param string $locale Admin locale.
 	 *
 	 * @return string
 	 */
 	private function render_in_locale( string $locale ): string {
-		$fallback   = array( \PostNLWooCommerce\postnl(), 'use_dutch_translation_for_belgium' );
-		$was_hooked = false !== has_filter( 'load_textdomain_mofile', $fallback );
-		$use_locale = static function () use ( $locale ) {
-			return $locale;
-		};
-
-		load_plugin_textdomain( 'postnl-for-woocommerce', false, dirname( POSTNL_WC_PLUGIN_BASENAME ) . '/languages' );
-		add_filter( 'load_textdomain_mofile', $fallback, 10, 2 );
-		add_filter( 'pre_determine_locale', $use_locale );
-		unload_textdomain( 'postnl-for-woocommerce', true );
-
-		try {
-			return $this->render();
-		} finally {
-			remove_filter( 'pre_determine_locale', $use_locale );
-
-			if ( ! $was_hooked ) {
-				remove_filter( 'load_textdomain_mofile', $fallback );
+		return $this->in_locale(
+			$locale,
+			function () {
+				return $this->render();
 			}
-
-			unload_textdomain( 'postnl-for-woocommerce', true );
-			\WP_Translation_Controller::get_instance()->set_locale( determine_locale() );
-		}
+		);
 	}
 
 	/**
@@ -634,6 +643,40 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 		$this->assertStringContainsString( 'Herinner me later', $html );
 		$this->assertStringNotContainsString( 'Request API key', $html );
 		$this->assertStringNotContainsStringIgnoringCase( 'september', $html );
+	}
+
+	/**
+	 * @testdox On Dutch (Belgium) only the banner is in Dutch; the rest of the plugin keeps its 5.9.14 text.
+	 */
+	public function test_nl_be_keeps_other_plugin_text_unchanged(): void {
+		$this->set_new_key_state( 'No' );
+		$this->go_to_screen( 'edit-shop_order' );
+
+		$read = static function () {
+			return array(
+				__( 'Delivery', 'postnl-for-woocommerce' ),
+				__( 'Pickup', 'postnl-for-woocommerce' ),
+				__( 'Remind me later', 'postnl-for-woocommerce' ),
+			);
+		};
+
+		$result = $this->in_locale(
+			'nl_BE',
+			function () use ( $read ) {
+				return array(
+					'before' => $read(),
+					'html'   => $this->render(),
+					'after'  => $read(),
+				);
+			}
+		);
+
+		$unchanged = array( 'Delivery', 'Pickup', 'Remind me later' );
+
+		$this->assertSame( $unchanged, $result['before'], 'Checkout and other plugin text is not translated on nl_BE, as in 5.9.14.' );
+		$this->assertStringContainsString( 'Herinner me later', $result['html'], 'The banner is in Dutch.' );
+		$this->assertSame( $unchanged, $result['after'], 'Rendering the banner leaves the rest of the request untouched.' );
+		$this->assertFalse( has_filter( 'gettext_postnl-for-woocommerce' ), 'The banner translation filter is removed after rendering.' );
 	}
 
 	/**

@@ -208,6 +208,41 @@ class Api_Key_BannerTest extends UnitTestCase {
 	}
 
 	/**
+	 * @testdox Text WordPress already translated is left as it is.
+	 */
+	public function test_translated_text_is_left_alone(): void {
+		Functions\expect( 'determine_locale' )->never();
+
+		$this->assertSame( 'Herinner me later', $this->sut->translate_for_belgium( 'Herinner me later', 'Remind me later' ) );
+	}
+
+	/**
+	 * @testdox The banner text is left as it is for $locale.
+	 * @dataProvider other_locale_provider
+	 *
+	 * @param string $locale Admin locale.
+	 */
+	public function test_other_locales_keep_the_text( string $locale ): void {
+		Functions\when( 'determine_locale' )->justReturn( $locale );
+
+		$this->assertSame( 'Remind me later', $this->sut->translate_for_belgium( 'Remind me later', 'Remind me later' ) );
+	}
+
+	/**
+	 * Locales other than Dutch (Belgium).
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function other_locale_provider(): array {
+		return array(
+			'en_US'        => array( 'en_US' ),
+			'nl_NL'        => array( 'nl_NL' ),
+			'nl_NL_formal' => array( 'nl_NL_formal' ),
+			'fr_BE'        => array( 'fr_BE' ),
+		);
+	}
+
+	/**
 	 * @testdox Each banner has its own copy.
 	 */
 	public function test_each_banner_has_its_own_copy(): void {

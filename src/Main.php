@@ -237,6 +237,8 @@ class Main {
 	public function init_hooks() {
 		add_action( 'init', array( $this, 'init' ), 5 );
 		add_action( 'init', array( $this, 'load_textdomain' ) );
+		add_filter( 'load_textdomain_mofile', array( $this, 'use_dutch_translation_for_belgium' ), 10, 2 );
+		add_filter( 'load_script_translation_file', array( $this, 'use_dutch_script_translation_for_belgium' ), 10, 3 );
 
 		// Locate woocommerce template.
 		add_filter( 'woocommerce_locate_template', array( $this, 'woocommerce_locate_template' ), 20, 3 );
@@ -269,6 +271,62 @@ class Main {
 	 */
 	public function load_textdomain() {
 		load_plugin_textdomain( 'postnl-for-woocommerce', false, untrailingslashit( dirname( POSTNL_WC_PLUGIN_BASENAME ) ) . '/languages' );
+	}
+
+	/**
+	 * Load the Dutch (Netherlands) translation on Dutch (Belgium) sites, since the plugin ships no nl_BE file.
+	 *
+	 * @param string $mofile Path to the translation file.
+	 * @param string $domain Text domain.
+	 *
+	 * @return string
+	 */
+	public function use_dutch_translation_for_belgium( $mofile, $domain ) {
+		if ( 'postnl-for-woocommerce' !== $domain ) {
+			return $mofile;
+		}
+
+		return $this->get_dutch_fallback_file( $mofile, '-nl_BE.mo', '-nl_NL.mo' );
+	}
+
+	/**
+	 * Load the Dutch (Netherlands) script translations on Dutch (Belgium) sites.
+	 *
+	 * @param string|false $file   Path to the translation file.
+	 * @param string       $handle Script handle.
+	 * @param string       $domain Text domain.
+	 *
+	 * @return string|false
+	 */
+	public function use_dutch_script_translation_for_belgium( $file, $handle, $domain ) {
+		unset( $handle );
+
+		if ( 'postnl-for-woocommerce' !== $domain || ! is_string( $file ) ) {
+			return $file;
+		}
+
+		return $this->get_dutch_fallback_file( $file, '-nl_BE-', '-nl_NL-' );
+	}
+
+	/**
+	 * Swap a missing nl_BE translation file for its nl_NL counterpart when that one exists.
+	 *
+	 * @param string $file    Path to the translation file.
+	 * @param string $search  Locale part of the nl_BE file name.
+	 * @param string $replace Locale part of the nl_NL file name.
+	 *
+	 * @return string
+	 */
+	protected function get_dutch_fallback_file( $file, $search, $replace ) {
+		$name = basename( $file );
+
+		if ( false === strpos( $name, $search ) || file_exists( $file ) ) {
+			return $file;
+		}
+
+		$fallback = dirname( $file ) . '/' . str_replace( $search, $replace, $name );
+
+		return file_exists( $fallback ) ? $fallback : $file;
 	}
 
 	/**

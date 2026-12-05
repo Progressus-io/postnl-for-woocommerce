@@ -22,20 +22,13 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class Api_Key_Banner {
 
-	const META_REMIND_LATER = 'postnl_api_key_banner_remind_later_at';
-	const NONCE_ACTION      = 'postnl_api_key_banner';
-	const AJAX_ACTION       = 'postnl_api_key_banner_remind_later';
+	const USER_OPTION_REMIND_LATER = 'postnl_api_key_banner_remind_later_at';
+	const NONCE_ACTION             = 'postnl_api_key_banner';
+	const AJAX_ACTION              = 'postnl_api_key_banner_remind_later';
 
 	const BANNER_REQUEST_KEY    = 'request_key';
 	const BANNER_SAME_KEY       = 'same_key';
 	const BANNER_FINAL_REMINDER = 'final_reminder';
-
-	/**
-	 * Memoized result of is_target_screen() for the current request.
-	 *
-	 * @var bool|null
-	 */
-	protected $is_target_screen = null;
 
 	/**
 	 * Memoized result of get_visible_banner() for the current request.
@@ -54,24 +47,11 @@ class Api_Key_Banner {
 	}
 
 	/**
-	 * Is the current screen one where the banner should appear?
-	 *
-	 * @return bool
-	 */
-	protected function is_target_screen() {
-		if ( null === $this->is_target_screen ) {
-			$this->is_target_screen = $this->resolve_target_screen();
-		}
-
-		return $this->is_target_screen;
-	}
-
-	/**
 	 * Whether the current screen is the PostNL settings page or the orders list (legacy or HPOS).
 	 *
 	 * @return bool
 	 */
-	protected function resolve_target_screen() {
+	protected function is_target_screen() {
 		if ( ! function_exists( 'get_current_screen' ) ) {
 			return false;
 		}
@@ -93,7 +73,7 @@ class Api_Key_Banner {
 		}
 
 		if ( 'woocommerce_page_wc-orders' === $screen->id ) {
-			$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$action = isset( $_GET['action'] ) ? sanitize_text_field( wp_unslash( $_GET['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
 			return ! in_array( $action, array( 'edit', 'new' ), true );
 		}
@@ -110,6 +90,8 @@ class Api_Key_Banner {
 	 *
 	 * @param string $new_key_state  NewKey header value: No, Same, Entered or Yes.
 	 * @param bool   $final_reminder Whether the final reminder is switched on.
+	 *
+	 * @since 5.9.15
 	 *
 	 * @return string One of the BANNER_* constants, or an empty string for no banner.
 	 */
@@ -134,6 +116,8 @@ class Api_Key_Banner {
 	 *
 	 * Off by default until the API v4 release date is known.
 	 *
+	 * @since 5.9.15
+	 *
 	 * @return bool
 	 */
 	public function is_final_reminder_enabled() {
@@ -144,41 +128,45 @@ class Api_Key_Banner {
 		 *
 		 * @param bool $enabled Whether the final reminder replaces the other banners. Default false.
 		 */
-		return (bool) apply_filters( 'postnl_api_key_banner_final_reminder', false );
+		return (bool) apply_filters( 'postnl_api_key_banner_final_reminder_enabled', false );
 	}
 
 	/**
-	 * Whether the user clicked "Remind me later" less than 24 hours ago.
+	 * Whether the user clicked "Remind me later" on this site less than 24 hours ago.
+	 *
+	 * A click time in the future, from a server clock that was corrected, counts as now.
+	 *
+	 * @since 5.9.15
 	 *
 	 * @param int $user_id User ID.
 	 *
 	 * @return bool
 	 */
 	public function is_reminding_later( $user_id ) {
-		$reminded_at = (int) get_user_meta( $user_id, self::META_REMIND_LATER, true );
-
-		if ( $reminded_at <= 0 ) {
-			return false;
-		}
+		$reminded_at = min( (int) get_user_option( self::USER_OPTION_REMIND_LATER, $user_id ), time() );
 
 		return time() < $reminded_at + DAY_IN_SECONDS;
 	}
 
 	/**
-	 * Hide the banner for the user for the next 24 hours.
+	 * Hide the banner for the user on this site for the next 24 hours.
+	 *
+	 * @since 5.9.15
 	 *
 	 * @param int $user_id User ID.
 	 */
 	public function remind_later( $user_id ) {
-		update_user_meta( $user_id, self::META_REMIND_LATER, time() );
+		update_user_option( $user_id, self::USER_OPTION_REMIND_LATER, time() );
 	}
 
 	/**
 	 * The banner to show the current user on the current screen.
 	 *
+	 * @since 5.9.15
+	 *
 	 * @return string One of the BANNER_* constants, or an empty string for no banner.
 	 */
-	public function get_visible_banner() {
+	protected function get_visible_banner() {
 		if ( null === $this->visible_banner ) {
 			$this->visible_banner = $this->resolve_visible_banner();
 		}
@@ -188,6 +176,8 @@ class Api_Key_Banner {
 
 	/**
 	 * Work out the banner for the current user, screen and NewKey state.
+	 *
+	 * @since 5.9.15
 	 *
 	 * @return string One of the BANNER_* constants, or an empty string for no banner.
 	 */
@@ -239,7 +229,7 @@ class Api_Key_Banner {
 	 *
 	 * @return string
 	 */
-	public function get_message( $banner ) {
+	protected function get_message( $banner ) {
 		if ( self::BANNER_FINAL_REMINDER === $banner ) {
 			return __( 'Please note: next week, the PostNL plug-in will receive an update that requires a new API key. You will no longer be able to use the PostNL plug-in with your old API key following this update. Don\'t worry, because after requesting a new API key, you will be able to ship with PostNL as you normally do after the update. Therefore, request a new API key quickly and easily via Mijn PostNL Zakelijk (My PostNL Business).', 'postnl-for-woocommerce' );
 		}
@@ -283,6 +273,8 @@ class Api_Key_Banner {
 
 	/**
 	 * AJAX handler for "Remind me later".
+	 *
+	 * @since 5.9.15
 	 */
 	public function handle_ajax_remind_later() {
 		if ( ! current_user_can( 'manage_woocommerce' ) ) {

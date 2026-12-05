@@ -5,6 +5,11 @@
 
 	var config = window.postnlNewApiKeyBanner;
 
+	/**
+	 * Hide the banner for 24 hours for the current user.
+	 *
+	 * @param {Event} e Click event.
+	 */
 	$( document ).on( 'click', '.postnl-new-api-key-remind', function ( e ) {
 		var $banner = $( this ).closest( '.postnl-new-api-key-banner' );
 

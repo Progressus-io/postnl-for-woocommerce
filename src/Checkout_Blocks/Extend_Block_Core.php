@@ -302,6 +302,36 @@ class Extend_Block_Core {
 	}
 
 	/**
+	 * Check whether the chosen shipping rate is in the cart and is not linked to PostNL.
+	 *
+	 * A chosen rate the cart's packages do not hold counts as linked, as it does
+	 * on the blocks container.
+	 *
+	 * @return bool
+	 */
+	private function is_unlinked_method_chosen(): bool {
+		$chosen    = WC()->session ? WC()->session->get( 'chosen_shipping_methods', array() ) : array();
+		$supported = $this->settings->get_supported_shipping_methods();
+		$unlinked  = false;
+
+		foreach ( WC()->shipping()->get_packages() as $i => $package ) {
+			$method_key = $chosen[ $i ] ?? '';
+
+			if ( ! isset( $package['rates'][ $method_key ] ) ) {
+				continue;
+			}
+
+			if ( in_array( $package['rates'][ $method_key ]->get_method_id(), $supported, true ) ) {
+				return false;
+			}
+
+			$unlinked = true;
+		}
+
+		return $unlinked;
+	}
+
+	/**
 	 * Saves the PostNL delivery day or dropoff points fields to the order's metadata.
 	 *
 	 * @param \WC_Order        $order Order object.
@@ -631,8 +661,7 @@ class Extend_Block_Core {
 
 		// postnl_method_gate: mirror the classic checkout, which hides the widget when
 		// the chosen shipping method is not one PostNL is linked to.
-		$chosen_methods = WC()->session ? WC()->session->get( 'chosen_shipping_methods', array() ) : array();
-		if ( ! empty( array_filter( $chosen_methods ) ) && ! $this->is_postnl_method_chosen() ) {
+		if ( $this->is_unlinked_method_chosen() ) {
 			Utils::clear_postnl_checkout_session();
 			wp_send_json_success(
 				array(

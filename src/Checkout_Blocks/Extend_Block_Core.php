@@ -466,6 +466,38 @@ class Extend_Block_Core {
 	}
 
 	/**
+	 * Put the saved shipping method choice back before the lookup's session is saved.
+	 *
+	 * WooCommerce saves the whole session at the end of the request. A lookup that
+	 * loaded the session before a shipping rate save finished still holds the old
+	 * choice, and saving it would switch the shopper back to that method.
+	 *
+	 * @return void
+	 */
+	public function keep_saved_shipping_methods(): void {
+		$session = WC()->session;
+
+		if ( ! $session instanceof \WC_Session_Handler || ! $session->has_session() ) {
+			return;
+		}
+
+		$customer_id = (string) $session->get_customer_id();
+
+		wp_cache_delete( \WC_Cache_Helper::get_cache_prefix( WC_SESSION_CACHE_GROUP ) . $customer_id, WC_SESSION_CACHE_GROUP );
+		$saved = $session->get_session( $customer_id, array() );
+
+		if ( ! is_array( $saved ) ) {
+			return;
+		}
+
+		if ( isset( $saved['chosen_shipping_methods'] ) ) {
+			$session->set( 'chosen_shipping_methods', maybe_unserialize( $saved['chosen_shipping_methods'] ) );
+		} else {
+			$session->__unset( 'chosen_shipping_methods' );
+		}
+	}
+
+	/**
 	 * Handle AJAX request to set checkout post data and return updated delivery options.
 	 */
 	public function handle_set_checkout_post_data() {
@@ -481,6 +513,9 @@ class Extend_Block_Core {
 			wp_send_json_error( array( 'message' => 'No data provided.' ), 400 );
 			wp_die();
 		}
+
+		// Runs just before WooCommerce saves the session (shutdown, priority 20).
+		add_action( 'shutdown', array( $this, 'keep_saved_shipping_methods' ), 19 );
 
 		// Sanitize data
 		$sanitized_data = array_map( 'sanitize_text_field', wp_unslash( $_POST['data'] ) );

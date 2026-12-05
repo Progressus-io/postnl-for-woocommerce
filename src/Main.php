@@ -276,13 +276,15 @@ class Main {
 	/**
 	 * Load the Dutch (Netherlands) translation on Dutch (Belgium) sites, since the plugin ships no nl_BE file.
 	 *
+	 * @since 5.9.15
+	 *
 	 * @param string $mofile Path to the translation file.
 	 * @param string $domain Text domain.
 	 *
 	 * @return string
 	 */
 	public function use_dutch_translation_for_belgium( $mofile, $domain ) {
-		if ( 'postnl-for-woocommerce' !== $domain ) {
+		if ( 'postnl-for-woocommerce' !== $domain || ! is_string( $mofile ) ) {
 			return $mofile;
 		}
 
@@ -291,6 +293,8 @@ class Main {
 
 	/**
 	 * Load the Dutch (Netherlands) script translations on Dutch (Belgium) sites.
+	 *
+	 * @since 5.9.15
 	 *
 	 * @param string|false $file   Path to the translation file.
 	 * @param string       $handle Script handle.
@@ -310,6 +314,8 @@ class Main {
 
 	/**
 	 * Swap a missing nl_BE translation file for its nl_NL counterpart when that one exists.
+	 *
+	 * @since 5.9.15
 	 *
 	 * @param string $file    Path to the translation file.
 	 * @param string $search  Locale part of the nl_BE file name.

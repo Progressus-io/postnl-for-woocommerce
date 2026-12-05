@@ -1,0 +1,570 @@
+<?php
+/**
+ * Integration tests for the new API key banner: which banner shows for each
+ * NewKey state, the screens it shows on, "Remind me later", the old dismissed
+ * meta, the AJAX handler and the Dutch copy for nl_NL and nl_BE.
+ *
+ * @package PostNLWooCommerce\Tests\Integration
+ */
+
+declare( strict_types = 1 );
+
+namespace PostNLWooCommerce\Tests\Integration;
+
+use PostNLWooCommerce\Admin\Api_Key_Banner;
+use PostNLWooCommerce\Shipping_Method\Settings;
+use PostNLWooCommerce\Tests\IntegrationTestCase;
+use RuntimeException;
+
+/**
+ * Renders the banner on real admin screens for real users.
+ */
+class ApiKeyBannerTest extends IntegrationTestCase {
+
+	const OLD_KEY = 'OLD-KEY-123';
+	const NEW_KEY = 'NEW-KEY-456';
+
+	/**
+	 * Banners created by the test, unhooked on teardown.
+	 *
+	 * @var Api_Key_Banner[]
+	 */
+	private $banners = array();
+
+	/**
+	 * Users created by the test, deleted on teardown.
+	 *
+	 * @var int[]
+	 */
+	private $user_ids = array();
+
+	/**
+	 * Settings state restored on teardown.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private $backup = array();
+
+	/**
+	 * Set up test fixtures.
+	 */
+	protected function setUp(): void {
+		parent::setUp();
+
+		require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
+		require_once ABSPATH . 'wp-admin/includes/screen.php';
+		require_once ABSPATH . 'wp-admin/includes/user.php';
+
+		$this->backup = array(
+			'country'        => get_option( 'woocommerce_default_country' ),
+			'validated_hash' => get_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION ),
+			'settings'       => Settings::get_instance()->settings,
+			'screen'         => $GLOBALS['current_screen'] ?? null,
+			'user'           => get_current_user_id(),
+		);
+
+		update_option( 'woocommerce_default_country', 'NL' );
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+	}
+
+	/**
+	 * Tear down test fixtures.
+	 */
+	protected function tearDown(): void {
+		foreach ( $this->banners as $banner ) {
+			remove_action( 'admin_notices', array( $banner, 'maybe_render' ) );
+			remove_action( 'admin_enqueue_scripts', array( $banner, 'enqueue_assets' ) );
+			remove_action( 'wp_ajax_' . Api_Key_Banner::AJAX_ACTION, array( $banner, 'handle_ajax_remind_later' ) );
+		}
+
+		remove_all_filters( 'postnl_api_key_banner_final_reminder' );
+		remove_all_filters( 'wp_doing_ajax' );
+		remove_all_filters( 'wp_die_ajax_handler' );
+		wp_dequeue_script( 'postnl-new-api-key-banner' );
+		unset( $_GET['section'], $_GET['action'], $_REQUEST['nonce'] );
+
+		wp_set_current_user( $this->backup['user'] );
+
+		foreach ( $this->user_ids as $user_id ) {
+			wp_delete_user( $user_id );
+		}
+
+		$GLOBALS['current_screen'] = $this->backup['screen'];
+
+		Settings::get_instance()->settings = $this->backup['settings'];
+		update_option( 'woocommerce_default_country', $this->backup['country'] );
+
+		if ( false === $this->backup['validated_hash'] ) {
+			delete_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION );
+		} else {
+			update_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION, $this->backup['validated_hash'] );
+		}
+
+		parent::tearDown();
+	}
+
+	/**
+	 * Create a user that can manage WooCommerce unless the role is given without it.
+	 *
+	 * @param string $role       User role.
+	 * @param bool   $can_manage Whether to grant manage_woocommerce.
+	 *
+	 * @return int
+	 */
+	private function create_user( string $role, bool $can_manage = true ): int {
+		$user_id = wp_insert_user(
+			array(
+				'user_login' => 'postnl_banner_' . wp_generate_password( 8, false ),
+				'user_pass'  => wp_generate_password(),
+				'role'       => $role,
+			)
+		);
+
+		$this->assertIsInt( $user_id );
+		$this->user_ids[] = $user_id;
+
+		if ( $can_manage ) {
+			( new \WP_User( $user_id ) )->add_cap( 'manage_woocommerce' );
+		}
+
+		return $user_id;
+	}
+
+	/**
+	 * Put the plugin in the given NewKey state for production.
+	 *
+	 * @param string $state NewKey header value: No, Same, Entered or Yes.
+	 */
+	private function set_new_key_state( string $state ): void {
+		$new_keys = array(
+			'No'      => '',
+			'Same'    => self::OLD_KEY,
+			'Entered' => self::NEW_KEY,
+			'Yes'     => self::NEW_KEY,
+		);
+
+		$settings           = Settings::get_instance();
+		$settings->settings = array_merge(
+			is_array( $settings->settings ) ? $settings->settings : array(),
+			array(
+				'environment_mode' => 'production',
+				'api_keys'         => self::OLD_KEY,
+				'api_keys_new'     => $new_keys[ $state ],
+			)
+		);
+		$settings->set_api_key_new_validated( 'Yes' === $state, self::NEW_KEY, false );
+
+		$this->assertSame( $state, $settings->get_new_key_header_value(), 'Precondition: the NewKey state is set.' );
+	}
+
+	/**
+	 * Switch to an admin screen.
+	 *
+	 * @param string $screen_id Screen ID.
+	 * @param array  $query     Query arguments for the request.
+	 */
+	private function go_to_screen( string $screen_id, array $query = array() ): void {
+		unset( $_GET['section'], $_GET['action'] );
+
+		foreach ( $query as $key => $value ) {
+			$_GET[ $key ] = $value;
+		}
+
+		set_current_screen( $screen_id );
+	}
+
+	/**
+	 * Create a banner for the current request.
+	 *
+	 * @return Api_Key_Banner
+	 */
+	private function make_banner(): Api_Key_Banner {
+		$banner          = new Api_Key_Banner();
+		$this->banners[] = $banner;
+
+		return $banner;
+	}
+
+	/**
+	 * Render the banner for the current request.
+	 *
+	 * @return string
+	 */
+	private function render(): string {
+		$banner = $this->make_banner();
+
+		ob_start();
+		$banner->maybe_render();
+
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Render the banner with the plugin translations loaded for a locale.
+	 *
+	 * The plugin only boots its hooks for NL and BE stores, so the textdomain path
+	 * and the nl_BE fallback are set up here when the test site booted without them.
+	 *
+	 * @param string $locale Admin locale.
+	 *
+	 * @return string
+	 */
+	private function render_in_locale( string $locale ): string {
+		$fallback   = array( \PostNLWooCommerce\postnl(), 'use_dutch_translation_for_belgium' );
+		$was_hooked = false !== has_filter( 'load_textdomain_mofile', $fallback );
+		$use_locale = static function () use ( $locale ) {
+			return $locale;
+		};
+
+		load_plugin_textdomain( 'postnl-for-woocommerce', false, dirname( POSTNL_WC_PLUGIN_BASENAME ) . '/languages' );
+		add_filter( 'load_textdomain_mofile', $fallback, 10, 2 );
+		add_filter( 'pre_determine_locale', $use_locale );
+		unload_textdomain( 'postnl-for-woocommerce', true );
+
+		try {
+			return $this->render();
+		} finally {
+			remove_filter( 'pre_determine_locale', $use_locale );
+
+			if ( ! $was_hooked ) {
+				remove_filter( 'load_textdomain_mofile', $fallback );
+			}
+
+			unload_textdomain( 'postnl-for-woocommerce', true );
+			\WP_Translation_Controller::get_instance()->set_locale( determine_locale() );
+		}
+	}
+
+	/**
+	 * The data-banner value of the rendered banner, or an empty string when none renders.
+	 *
+	 * @return string
+	 */
+	private function rendered_banner(): string {
+		return preg_match( '/data-banner="([^"]+)"/', $this->render(), $matches ) ? $matches[1] : '';
+	}
+
+	/**
+	 * @testdox NewKey $state shows the matching banner on the orders list.
+	 * @dataProvider state_provider
+	 *
+	 * @param string $state    NewKey header value.
+	 * @param string $expected Expected banner.
+	 * @param string $copy     Text the banner must contain.
+	 */
+	public function test_banner_follows_the_new_key_state( string $state, string $expected, string $copy ): void {
+		$this->set_new_key_state( $state );
+		$this->go_to_screen( 'woocommerce_page_wc-orders' );
+
+		$html = $this->render();
+
+		if ( '' === $expected ) {
+			$this->assertSame( '', $html, 'No banner once a new key passed the key check.' );
+			return;
+		}
+
+		$this->assertStringContainsString( 'data-banner="' . $expected . '"', $html );
+		$this->assertStringContainsString( $copy, $html );
+		$this->assertStringContainsString( 'href="' . Settings::SELF_SERVICE_URL . '"', $html );
+		$this->assertStringContainsString( 'Request API key', $html );
+		$this->assertStringContainsString( 'Remind me later', $html );
+		$this->assertStringNotContainsString( 'Dismiss', $html, 'The banner has no dismiss button.' );
+	}
+
+	/**
+	 * NewKey states, the banner each gets and a phrase from its copy.
+	 *
+	 * @return array<string, array{string, string, string}>
+	 */
+	public static function state_provider(): array {
+		return array(
+			'No'      => array( 'No', Api_Key_Banner::BANNER_REQUEST_KEY, 'you have not yet requested a new API key' ),
+			'Entered' => array( 'Entered', Api_Key_Banner::BANNER_REQUEST_KEY, 'you have not yet requested a new API key' ),
+			'Same'    => array( 'Same', Api_Key_Banner::BANNER_SAME_KEY, 'filled in the old API key in the new API key field' ),
+			'Yes'     => array( 'Yes', '', '' ),
+		);
+	}
+
+	/**
+	 * @testdox The final reminder replaces banners A and B for NewKey $state.
+	 * @dataProvider final_reminder_provider
+	 *
+	 * @param string $state    NewKey header value.
+	 * @param string $expected Expected banner.
+	 */
+	public function test_final_reminder_replaces_banners_a_and_b( string $state, string $expected ): void {
+		$this->set_new_key_state( $state );
+		$this->go_to_screen( 'edit-shop_order' );
+
+		$this->assertSame( $expected, $this->rendered_banner(), 'Before the switch.' );
+
+		add_filter( 'postnl_api_key_banner_final_reminder', '__return_true' );
+
+		$this->assertSame( '' === $expected ? '' : Api_Key_Banner::BANNER_FINAL_REMINDER, $this->rendered_banner(), 'After the switch.' );
+	}
+
+	/**
+	 * NewKey states and the banner each gets before the final reminder is switched on.
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public static function final_reminder_provider(): array {
+		return array(
+			'No'      => array( 'No', Api_Key_Banner::BANNER_REQUEST_KEY ),
+			'Entered' => array( 'Entered', Api_Key_Banner::BANNER_REQUEST_KEY ),
+			'Same'    => array( 'Same', Api_Key_Banner::BANNER_SAME_KEY ),
+			'Yes'     => array( 'Yes', '' ),
+		);
+	}
+
+	/**
+	 * @testdox The banner shows on $_dataName.
+	 * @dataProvider shown_screen_provider
+	 *
+	 * @param string $screen_id Screen ID.
+	 * @param array  $query     Query arguments.
+	 */
+	public function test_banner_shows_on_the_settings_page_and_orders_list( string $screen_id, array $query ): void {
+		$this->set_new_key_state( 'No' );
+		$this->go_to_screen( $screen_id, $query );
+
+		$this->assertSame( Api_Key_Banner::BANNER_REQUEST_KEY, $this->rendered_banner() );
+	}
+
+	/**
+	 * Screens the banner shows on.
+	 *
+	 * @return array<string, array{string, array}>
+	 */
+	public static function shown_screen_provider(): array {
+		return array(
+			'the PostNL settings page'     => array( 'woocommerce_page_wc-settings', array( 'section' => 'postnl' ) ),
+			'the legacy orders list'       => array( 'edit-shop_order', array() ),
+			'the HPOS orders list'         => array( 'woocommerce_page_wc-orders', array() ),
+			'the filtered HPOS order list' => array( 'woocommerce_page_wc-orders', array( 'status' => 'wc-processing' ) ),
+		);
+	}
+
+	/**
+	 * @testdox The banner does not show on $_dataName.
+	 * @dataProvider hidden_screen_provider
+	 *
+	 * @param string $screen_id Screen ID.
+	 * @param array  $query     Query arguments.
+	 */
+	public function test_banner_does_not_show_on_other_admin_pages( string $screen_id, array $query ): void {
+		$this->set_new_key_state( 'No' );
+		$this->go_to_screen( $screen_id, $query );
+
+		$this->assertSame( '', $this->render() );
+	}
+
+	/**
+	 * Screens the banner does not show on.
+	 *
+	 * @return array<string, array{string, array}>
+	 */
+	public static function hidden_screen_provider(): array {
+		return array(
+			'the dashboard'                    => array( 'dashboard', array() ),
+			'the plugins page'                 => array( 'plugins', array() ),
+			'the posts list'                   => array( 'edit-post', array() ),
+			'the products list'                => array( 'edit-product', array() ),
+			'the general WooCommerce settings' => array( 'woocommerce_page_wc-settings', array() ),
+			'another shipping section'         => array( 'woocommerce_page_wc-settings', array( 'section' => 'flat_rate' ) ),
+			'a legacy order edit page'         => array( 'shop_order', array() ),
+			'an HPOS order edit page'          => array( 'woocommerce_page_wc-orders', array( 'action' => 'edit' ) ),
+			'the HPOS new order page'          => array( 'woocommerce_page_wc-orders', array( 'action' => 'new' ) ),
+		);
+	}
+
+	/**
+	 * @testdox The banner is hidden for users who cannot manage WooCommerce.
+	 */
+	public function test_banner_is_hidden_without_manage_woocommerce(): void {
+		$this->set_new_key_state( 'No' );
+		$this->go_to_screen( 'edit-shop_order' );
+		wp_set_current_user( $this->create_user( 'editor', false ) );
+
+		$this->assertSame( '', $this->render() );
+	}
+
+	/**
+	 * @testdox Remind me later hides the banner for 24 hours, then it comes back.
+	 */
+	public function test_remind_later_hides_the_banner_for_24_hours(): void {
+		$this->set_new_key_state( 'No' );
+		$this->go_to_screen( 'woocommerce_page_wc-orders' );
+		$user_id = get_current_user_id();
+
+		$this->make_banner()->remind_later( $user_id );
+		$this->assertSame( '', $this->rendered_banner(), 'Hidden right after the click.' );
+
+		update_user_meta( $user_id, Api_Key_Banner::META_REMIND_LATER, time() - DAY_IN_SECONDS + MINUTE_IN_SECONDS );
+		$this->assertSame( '', $this->rendered_banner(), 'Still hidden a minute before 24 hours.' );
+
+		update_user_meta( $user_id, Api_Key_Banner::META_REMIND_LATER, time() - DAY_IN_SECONDS - 1 );
+		$this->assertSame( Api_Key_Banner::BANNER_REQUEST_KEY, $this->rendered_banner(), 'Back after 24 hours.' );
+	}
+
+	/**
+	 * @testdox Remind me later only hides the banner for the user who clicked it.
+	 */
+	public function test_remind_later_is_per_user(): void {
+		$this->set_new_key_state( 'Same' );
+		$this->go_to_screen( 'edit-shop_order' );
+
+		$this->make_banner()->remind_later( get_current_user_id() );
+		$this->assertSame( '', $this->rendered_banner() );
+
+		wp_set_current_user( $this->create_user( 'shop_manager' ) );
+		$this->assertSame( Api_Key_Banner::BANNER_SAME_KEY, $this->rendered_banner(), 'Another user still sees the banner.' );
+	}
+
+	/**
+	 * @testdox Logging in again does not bring the banner back within 24 hours.
+	 */
+	public function test_login_does_not_reset_remind_later(): void {
+		$this->set_new_key_state( 'No' );
+		$this->go_to_screen( 'edit-shop_order' );
+		$user = wp_get_current_user();
+
+		$this->make_banner()->remind_later( $user->ID );
+		do_action( 'wp_login', $user->user_login, $user );
+
+		$this->assertNotEmpty( get_user_meta( $user->ID, Api_Key_Banner::META_REMIND_LATER, true ) );
+		$this->assertSame( '', $this->rendered_banner() );
+	}
+
+	/**
+	 * @testdox The dismissed and remind-later meta from the previous banner do not hide this one.
+	 */
+	public function test_old_banner_meta_does_not_hide_the_banner(): void {
+		$this->set_new_key_state( 'No' );
+		$this->go_to_screen( 'woocommerce_page_wc-settings', array( 'section' => 'postnl' ) );
+		$user_id = get_current_user_id();
+
+		update_user_meta( $user_id, 'postnl_new_api_key_banner_dismissed', 1 );
+		update_user_meta( $user_id, 'postnl_new_api_key_banner_remind_later', time() );
+
+		$this->assertSame( Api_Key_Banner::BANNER_REQUEST_KEY, $this->rendered_banner() );
+	}
+
+	/**
+	 * @testdox The Remind me later script loads only where a banner shows.
+	 */
+	public function test_script_loads_only_with_a_banner(): void {
+		$this->set_new_key_state( 'No' );
+
+		$this->go_to_screen( 'dashboard' );
+		$this->make_banner()->enqueue_assets( 'index.php' );
+		$this->assertFalse( wp_script_is( 'postnl-new-api-key-banner' ), 'Not on the dashboard.' );
+
+		$this->set_new_key_state( 'Yes' );
+		$this->go_to_screen( 'edit-shop_order' );
+		$this->make_banner()->enqueue_assets( 'edit.php' );
+		$this->assertFalse( wp_script_is( 'postnl-new-api-key-banner' ), 'Not once the new key is in place.' );
+
+		$this->set_new_key_state( 'Entered' );
+		$this->make_banner()->enqueue_assets( 'edit.php' );
+		$this->assertTrue( wp_script_is( 'postnl-new-api-key-banner' ), 'On the orders list with a banner.' );
+	}
+
+	/**
+	 * Call the AJAX handler, turning wp_die() into an exception.
+	 *
+	 * @param string $nonce Nonce to send.
+	 */
+	private function call_remind_later_ajax( string $nonce ): void {
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter(
+			'wp_die_ajax_handler',
+			static function () {
+				return static function () {
+					throw new RuntimeException( 'wp_die' );
+				};
+			}
+		);
+
+		$_REQUEST['nonce'] = $nonce;
+
+		ob_start();
+		try {
+			$this->make_banner()->handle_ajax_remind_later();
+		} catch ( RuntimeException $e ) {
+			unset( $e );
+		} finally {
+			ob_end_clean();
+		}
+	}
+
+	/**
+	 * @testdox The Remind me later AJAX call stores the click time for the current user.
+	 */
+	public function test_remind_later_ajax_stores_the_click_time(): void {
+		$user_id = get_current_user_id();
+		$before  = time();
+
+		$this->call_remind_later_ajax( wp_create_nonce( Api_Key_Banner::NONCE_ACTION ) );
+
+		$stored = (int) get_user_meta( $user_id, Api_Key_Banner::META_REMIND_LATER, true );
+		$this->assertGreaterThanOrEqual( $before, $stored );
+		$this->assertLessThanOrEqual( time(), $stored );
+	}
+
+	/**
+	 * @testdox The Remind me later AJAX call needs a valid nonce.
+	 */
+	public function test_remind_later_ajax_needs_a_valid_nonce(): void {
+		$this->call_remind_later_ajax( 'invalid' );
+
+		$this->assertSame( '', get_user_meta( get_current_user_id(), Api_Key_Banner::META_REMIND_LATER, true ) );
+	}
+
+	/**
+	 * @testdox The $_dataName banner is in Dutch for nl_NL and nl_BE admins.
+	 * @dataProvider dutch_provider
+	 *
+	 * @param string $locale         Admin locale.
+	 * @param string $state          NewKey header value.
+	 * @param bool   $final_reminder Whether the final reminder is switched on.
+	 * @param string $copy           Dutch phrase the banner must contain.
+	 */
+	public function test_banner_is_in_dutch( string $locale, string $state, bool $final_reminder, string $copy ): void {
+		$this->set_new_key_state( $state );
+		$this->go_to_screen( 'edit-shop_order' );
+
+		if ( $final_reminder ) {
+			add_filter( 'postnl_api_key_banner_final_reminder', '__return_true' );
+		}
+
+		$html = $this->render_in_locale( $locale );
+
+		$this->assertStringContainsString( $copy, $html );
+		$this->assertStringContainsString( 'API-key aanvragen', $html );
+		$this->assertStringContainsString( 'Herinner me later', $html );
+		$this->assertStringNotContainsString( 'Request API key', $html );
+	}
+
+	/**
+	 * Locales and banners with a phrase from the Dutch copy.
+	 *
+	 * @return array<string, array{string, string, bool, string}>
+	 */
+	public static function dutch_provider(): array {
+		$banners = array(
+			'A' => array( 'No', false, 'je nog geen nieuwe API-key hebt aangevraagd en ingevuld' ),
+			'B' => array( 'Same', false, 'Mogelijk heb je een bestaande API-key in het nieuwe API-key veld' ),
+			'C' => array( 'No', true, 'Let op: volgende week krijgt de PostNL plug-in een update' ),
+		);
+
+		$cases = array();
+		foreach ( array( 'nl_NL', 'nl_BE' ) as $locale ) {
+			foreach ( $banners as $name => $banner ) {
+				$cases[ "{$name} ({$locale})" ] = array_merge( array( $locale ), $banner );
+			}
+		}
+
+		return $cases;
+	}
+}

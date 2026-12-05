@@ -133,6 +133,13 @@ jobs:
           fi
         timeout-minutes: 12
 
+      # wp-env reports success even when a plugin activation silently does
+      # nothing, so fail here instead of with every test that needs PostNL.
+      - name: Assert PostNL and WooCommerce are active
+        run: |
+          npm run env -- run tests-cli wp plugin is-active postnl-for-woocommerce
+          npm run env -- run tests-cli wp plugin is-active woocommerce
+
       - name: Integration tests
         run: npm run test:php:integration
 

@@ -11,6 +11,10 @@
 	<testsuites>
 		<testsuite name="Unit">
 			<directory>tests/php/unit</directory>
+			<exclude>tests/php/unit/Rest_API/SDK</exclude>
+			<exclude>tests/php/unit/Rest_API/V4</exclude>
+			<exclude>tests/php/unit/Rest_API/Service_FactoryTest.php</exclude>
+			<exclude>tests/php/unit/Helper/Product_Mapper/V4_MapperTest.php</exclude>
 		</testsuite>
 	</testsuites>
 

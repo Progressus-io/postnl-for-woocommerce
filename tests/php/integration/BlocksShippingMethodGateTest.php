@@ -400,6 +400,8 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 			$this->instances['free_shipping'] = $this->zone->add_shipping_method( 'free_shipping' );
 		}
 		\WC_Cache_Helper::get_transient_version( 'shipping', true );
+		// The version above has one-second resolution, so a method count cached earlier in this second would still read 0.
+		delete_transient( 'wc_shipping_method_count' );
 
 		WC()->customer->set_shipping_country( 'NL' );
 		WC()->customer->set_shipping_postcode( '6591 BA' );

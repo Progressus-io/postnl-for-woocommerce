@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "56dbdb7dc3c8511066a33df6c703b966",
+    "content-hash": "bb157f3e91065acc381eb8ec3b1f90d2",
     "packages": [
         {
             "name": "clegginabox/pdf-merger",
@@ -459,11 +459,11 @@
         },
         {
             "name": "postnl/api-client-sdk",
-            "version": "v3.0.0",
+            "version": "v4.1.0",
             "dist": {
                 "type": "zip",
-                "url": "https://postnl.repo.packagist.com/progressus/dists/postnl/api-client-sdk/3.0.0.0/5107cb06a65727aee71df3b069c9decae76070fc.zip",
-                "reference": "5107cb06a65727aee71df3b069c9decae76070fc",
+                "url": "https://postnl.repo.packagist.com/progressus/dists/postnl/api-client-sdk/4.1.0.0/17fae0880c645977753c3785d8a4682e3bcb9e93.zip",
+                "reference": "17fae0880c645977753c3785d8a4682e3bcb9e93",
                 "mirrors": [
                     {
                         "url": "https://postnl.repo.packagist.com/progressus/dists/%package%/%version%/r%reference%.%type%",
@@ -493,7 +493,7 @@
                 "phpunit/phpunit": "^10.5.63",
                 "rector/rector": "^2.5.8",
                 "symfony/process": "^7.4.5",
-                "symfony/yaml": "^7.4.12"
+                "symfony/yaml": "^7.4.18"
             },
             "suggest": {
                 "ext-redis": "Required for Redis cache backend (phpredis extension)",
@@ -502,7 +502,7 @@
             "type": "library",
             "extra": {
                 "branch-alias": {
-                    "dev-main": "1.x-dev"
+                    "dev-main": "4.x-dev"
                 }
             },
             "autoload": {
@@ -628,10 +628,10 @@
             ],
             "support": {
                 "email": "developer@postnl.nl",
-                "source": "https://github.com/Postnl-Production/api-client-sdk/tree/v3.0.0",
+                "source": "https://github.com/Postnl-Production/api-client-sdk/tree/v4.1.0",
                 "issues": "https://github.com/Postnl-Production/api-client-sdk/issues"
             },
-            "time": "2026-08-31T14:12:29+00:00"
+            "time": "2026-10-17T17:31:11+00:00"
         },
         {
             "name": "psr/http-client",
@@ -986,31 +986,30 @@
         },
         {
             "name": "setasign/fpdi",
-            "version": "v2.6.3",
+            "version": "v2.6.10",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Setasign/FPDI.git",
-                "reference": "67c31f5e50c93c20579ca9e23035d8c540b51941"
+                "reference": "be29a9d43c64f06569c1075f181e43d829a3d5bb"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Setasign/FPDI/zipball/67c31f5e50c93c20579ca9e23035d8c540b51941",
-                "reference": "67c31f5e50c93c20579ca9e23035d8c540b51941",
+                "url": "https://api.github.com/repos/Setasign/FPDI/zipball/be29a9d43c64f06569c1075f181e43d829a3d5bb",
+                "reference": "be29a9d43c64f06569c1075f181e43d829a3d5bb",
                 "shasum": ""
             },
             "require": {
                 "ext-zlib": "*",
-                "php": "^7.1 || ^8.0"
+                "php": ">=7.2 <8.7"
             },
             "conflict": {
                 "setasign/tfpdf": "<1.31"
             },
             "require-dev": {
-                "phpunit/phpunit": "^7",
-                "setasign/fpdf": "~1.8.6",
+                "phpunit/phpunit": "^8.5.52",
+                "setasign/fpdf": "^1.9.0",
                 "setasign/tfpdf": "~1.33",
-                "squizlabs/php_codesniffer": "^3.5",
-                "tecnickcom/tcpdf": "^6.2"
+                "tecnickcom/tcpdf": "^6.8"
             },
             "suggest": {
                 "setasign/fpdf": "FPDI will extend this class but as it is also possible to use TCPDF or tFPDF as an alternative. There's no fixed dependency configured."
@@ -1046,7 +1045,7 @@
             ],
             "support": {
                 "issues": "https://github.com/Setasign/FPDI/issues",
-                "source": "https://github.com/Setasign/FPDI/tree/v2.6.3"
+                "source": "https://github.com/Setasign/FPDI/tree/v2.6.10"
             },
             "funding": [
                 {
@@ -1054,7 +1053,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2025-02-05T13:22:35+00:00"
+            "time": "2026-11-09T10:58:35+00:00"
         },
         {
             "name": "symfony/deprecation-contracts",

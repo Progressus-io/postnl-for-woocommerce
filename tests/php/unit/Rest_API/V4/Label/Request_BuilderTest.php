@@ -524,10 +524,10 @@ class Request_BuilderTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox build() maps a morning deliveryWindow to guaranteedBefore 12:00.
+	 * @testdox build() maps a morning deliveryWindow to guaranteedBefore 10:00.
 	 *
-	 * The checkout's 08:00-12:00 slot is legacy option 118/008, which PostNL's product
-	 * conversion matrix maps to services.deliveryWindow.guaranteedBefore = "12:00".
+	 * Morning delivery is PostNL's "Guaranteed before 10" (characteristic 118, option 007),
+	 * which the v2 to v4 conversion table maps to services.deliveryWindow.guaranteedBefore = "10:00".
 	 */
 	public function test_delivery_window_morning_is_mapped(): void {
 		$fields             = $this->domestic_fields();
@@ -535,7 +535,54 @@ class Request_BuilderTest extends UnitTestCase {
 
 		$services = $this->payload( $fields )['services'];
 
-		$this->assertSame( array( 'guaranteedBefore' => '12:00' ), $services['deliveryWindow'] );
+		$this->assertSame( array( 'guaranteedBefore' => '10:00' ), $services['deliveryWindow'] );
+	}
+
+	/**
+	 * @testdox build() sends the morning guarantee the caller resolved from the slot: $guaranteed_before gives $expected.
+	 * @dataProvider morning_guarantee_provider
+	 *
+	 * @param string $guaranteed_before Resolved guarantee passed in the services flags.
+	 * @param string $expected          Expected guaranteedBefore in the payload.
+	 */
+	public function test_delivery_window_morning_uses_the_resolved_guarantee( string $guaranteed_before, string $expected ): void {
+		$fields             = $this->domestic_fields();
+		$fields['services'] = array(
+			'deliveryWindow'   => 'morning',
+			'guaranteedBefore' => $guaranteed_before,
+		);
+
+		$services = $this->payload( $fields )['services'];
+
+		$this->assertSame( array( 'guaranteedBefore' => $expected ), $services['deliveryWindow'] );
+	}
+
+	/**
+	 * Resolved morning guarantees and the guaranteedBefore they send.
+	 *
+	 * @return array
+	 */
+	public static function morning_guarantee_provider(): array {
+		return array(
+			'before 12:00 for a released-checkout slot' => array( '12:00', '12:00' ),
+			'before 10:00 for a V4 checkout slot'       => array( '10:00', '10:00' ),
+			'an unknown value falls back to 10:00'      => array( '17:00', '10:00' ),
+		);
+	}
+
+	/**
+	 * @testdox build() sends no guarantee on an evening window, even when one is passed.
+	 */
+	public function test_delivery_window_evening_ignores_a_guarantee(): void {
+		$fields             = $this->domestic_fields();
+		$fields['services'] = array(
+			'deliveryWindow'   => 'evening',
+			'guaranteedBefore' => '12:00',
+		);
+
+		$services = $this->payload( $fields )['services'];
+
+		$this->assertSame( array( 'service' => 'evening' ), $services['deliveryWindow'] );
 	}
 
 	/**

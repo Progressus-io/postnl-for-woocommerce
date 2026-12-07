@@ -5,8 +5,9 @@
 	"require": {
 		"php": ">=8.2",
 		"clegginabox/pdf-merger": "dev-master",
-		"postnl/api-client-sdk": "^3.0",
-		"guzzlehttp/guzzle": "^7.11"
+		"postnl/api-client-sdk": "^4.1",
+		"guzzlehttp/guzzle": "^7.11",
+		"setasign/fpdi": "^2.6.10"
 	},
 	"autoload": {
 		"psr-4": {
@@ -31,6 +32,7 @@
 			"pnpm-lock.yaml",
 			"phpunit-unit.xml.dist",
 			"phpunit-integration.xml.dist",
+			"phpunit-sandbox.xml.dist",
 			"webpack.config.js",
 			"postcss.config.js",
 			"phpcs.xml",
@@ -43,11 +45,11 @@
 			"auth.*.json",
 			"*.zip",
 			"*.patch",
-			"*.md",
+			"/*.md",
 			"jest.config.js",
 			"AGENTS.md",
 			"CLAUDE.md",
-			"docs"
+			"/docs"
 		]
 	},
 	"require-dev": {

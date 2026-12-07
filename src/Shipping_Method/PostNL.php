@@ -242,7 +242,35 @@ class PostNL extends \WC_Shipping_Flat_Rate {
 			$form_fields = $settings->filter_setting_fields( '' );
 		}
 
-		$this->form_fields = $form_fields;
+		$this->form_fields = $this->maybe_hide_label_in_the_box( $form_fields );
+	}
+
+	/**
+	 * Tell the merchant label in the box is not offered while labels run on V4, and hide its NL-only setting.
+	 *
+	 * The "Standard return option" field is left out of the form instead of being
+	 * emptied, so saving the settings keeps the stored choice and it applies again
+	 * once V4 labels are off. A BE store has no such field; its note is set in
+	 * be_return_settings().
+	 *
+	 * @param array $form_fields Settings form fields.
+	 *
+	 * @return array
+	 *
+	 * @since 6.0.0
+	 */
+	protected function maybe_hide_label_in_the_box( array $form_fields ): array {
+		if ( ! isset( $form_fields['return_shipment_and_labels'] ) || $this->service_factory()->label_in_the_box_available() ) {
+			return $form_fields;
+		}
+
+		unset( $form_fields['return_shipment_and_labels'] );
+
+		if ( isset( $form_fields['return_settings_title'] ) ) {
+			$form_fields['return_settings_title']['description'] = esc_html__( 'Label in the box is not available with the new PostNL APIs. You can still offer returns with Smart Return.', 'postnl-for-woocommerce' );
+		}
+
+		return $form_fields;
 	}
 
 	/**
@@ -254,7 +282,8 @@ class PostNL extends \WC_Shipping_Flat_Rate {
 	 * out of the form rather than emptied, so saving keeps the stored values, and
 	 * a store that still runs Smart Returns on the current API keeps the form it
 	 * has today. The note tells the merchant that label in the box is gone once
-	 * labels run on V4, and points to Smart Return once Smart Returns run on V4.
+	 * labels run on V4, as BE>BE and BE>NL labels then lose the automatic return,
+	 * and points to Smart Return once Smart Returns run on V4.
 	 *
 	 * @param array $form_fields Settings form fields.
 	 *
@@ -270,7 +299,7 @@ class PostNL extends \WC_Shipping_Flat_Rate {
 			unset( $form_fields['return_address_or_reply_no'], $form_fields['freepost_zip'], $form_fields['freepost_city'] );
 		}
 
-		if ( $factory->uses_v4_for( 'label' ) ) {
+		if ( ! $factory->label_in_the_box_available() ) {
 			$notes[] = esc_html__( 'Label in the box is not available with the new PostNL APIs.', 'postnl-for-woocommerce' );
 		}
 

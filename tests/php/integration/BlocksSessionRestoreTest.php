@@ -218,4 +218,38 @@ class BlocksSessionRestoreTest extends IntegrationTestCase {
 		$this->assertFalse( $this->session->has_session() );
 		$this->assertSame( array( 'flat_rate:1' ), $this->session->get( 'chosen_shipping_methods' ) );
 	}
+
+	/**
+	 * @testdox A session handler that doesn't extend WooCommerce's keeps its choice untouched.
+	 */
+	public function test_foreign_session_handler_is_left_alone(): void {
+		$foreign = new class() extends \WC_Session {
+			/**
+			 * Report a loaded session.
+			 *
+			 * @return bool
+			 */
+			public function has_session() {
+				return true;
+			}
+
+			/**
+			 * Return a stored row that holds another choice.
+			 *
+			 * @param string $customer_id   Customer id.
+			 * @param mixed  $default_value Value when no row exists.
+			 *
+			 * @return array
+			 */
+			public function get_session( $customer_id, $default_value = false ) {
+				return array( 'chosen_shipping_methods' => maybe_serialize( array( 'free_shipping:2' ) ) );
+			}
+		};
+		$foreign->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+		WC()->session = $foreign;
+
+		$this->handler()->keep_saved_shipping_methods();
+
+		$this->assertSame( array( 'flat_rate:1' ), $foreign->get( 'chosen_shipping_methods' ) );
+	}
 }

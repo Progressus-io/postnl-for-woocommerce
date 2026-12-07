@@ -2,12 +2,12 @@
 Contributors: PostNL, shadim, abdalsalaam
 Tags: woocommerce, PostNL, Labels, Shipping
 Requires Plugins: woocommerce
-Requires PHP: 7.4
+Requires PHP: 8.2
 Requires at least: 6.7
 Tested up to: 7.1
 WC requires at least: 10.2
 WC tested up to: 11.1
-Stable tag: 5.9.12
+Stable tag: 5.9.14
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -80,6 +80,16 @@ Follow these instructions (https://www.postnl.nl/Images/aanvragen-api-key-stappe
 5. PostNL information on the order details page
 
 == Changelog ==
+
+= 5.9.14 (2026-12-02) =
+* Fix: Belgian stores now get delivery options in the Delivery tab.
+* Fix: Local pickup orders no longer get PostNL delivery options, a PostNL product, a label or the Label & Tracking box.
+* Tweak: "Default Shipping Pickup" now defaults to Standard Shipping instead of ID Check (18+). Stores that already saved a value keep it.
+* Tweak: Update the PDF library used to merge labels (setasign/fpdi) to 2.6.10.
+
+= 5.9.13 (2026-11-23) =
+* Fix: The Label & Tracking box on the order screen did not pre-select the default Packets, Mailbox Packet, Track & Trace or Insured Plus option from the settings.
+* Fix: Typing a postcode at checkout showed "The provided PostalCode format is invalid" and could move the cursor out of the field. Delivery options now load once the NL or BE postcode is complete.
 
 = 5.9.12 (2026-09-15) =
 * Add: New API Key field for the upcoming PostNL API migration. Enter the key from the PostNL Business Portal Self Service module; the plugin checks it with PostNL when you save, shows whether it is valid, and a banner reminds you until it is entered.

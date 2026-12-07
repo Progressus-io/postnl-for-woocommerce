@@ -8,6 +8,7 @@
 namespace PostNLWooCommerce\Frontend;
 
 use PostNLWooCommerce\Rest_API\Contracts\Pickup_Location_Service_Interface;
+use PostNLWooCommerce\Utils;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -229,6 +230,30 @@ class Dropoff_Points extends Base {
 			$data[ $field['id'] ] = ! empty( $posted_data[ $field['id'] ] ) ? sanitize_text_field( wp_unslash( $posted_data[ $field['id'] ] ) ) : '';
 		}
 
+		$locker_error = self::adults_only_locker_error( $data[ $this->prefix . $this->primary_field . '_type' ] ?? '' );
+
+		if ( '' !== $locker_error ) {
+			wc_add_notice( $locker_error, 'error' );
+		}
+
 		return $data;
+	}
+
+	/**
+	 * The error for a parcel locker chosen with an 18+ cart.
+	 *
+	 * A parcel locker can't hand over an 18+ parcel with an ID check, and a
+	 * locker chosen before the 18+ product was added can still reach the order.
+	 *
+	 * @param string $dropoff_points_type The chosen pickup point type.
+	 *
+	 * @return string The error, or an empty string when the pickup point is allowed.
+	 */
+	public static function adults_only_locker_error( string $dropoff_points_type ): string {
+		if ( 'ParcelMachine' !== $dropoff_points_type || ! Utils::cart_contains_adults_only_products() ) {
+			return '';
+		}
+
+		return __( 'A parcel locker can’t be used for 18+ products. Please choose another pickup point.', 'postnl-for-woocommerce' );
 	}
 }

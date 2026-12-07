@@ -35,12 +35,15 @@ if ( ! defined( 'ABSPATH' ) ) {
  * (PNG/JPG) so Order\Single can show it in the customer email instead of the
  * legacy PrintcodeLabel PDF attachment.
  *
- * Scope: the NL retailPrint flow. PostNL confirmed (2026-05-21) the return/generate
+ * Scope: retailPrint returns from Dutch and Belgian consumers to NL and BE stores
+ * (NL>NL, NL>BE, BE>BE, BE>NL). PostNL confirmed (2026-05-21) the return/generate
  * endpoint replaces the legacy V2.2 /shipment/v2_2/label/ flow, with no separate
- * activation call and — for the consumer — "only the printcode, not a PDF". A
- * non-NL origin (consumerPrint is a BE-origin follow-on) falls back to the
- * untouched legacy Smart Returns pipeline. Because both gates (a validated V4 key
- * and the per-flow flag) default off, merging this changes nothing for merchants.
+ * activation call and — for the consumer — "only the printcode, not a PDF". PostNL
+ * picks the return product from the sender and receiver countries, so no product
+ * code is sent. Belgian stores return to their home address only, as business
+ * reply numbers exist for NL stores alone. Consumers in other countries fall back
+ * to the untouched legacy Smart Returns pipeline. Because both gates (a validated
+ * V4 key and the per-flow flag) default off, merging this changes nothing for merchants.
  *
  * Unlike the outbound return-label service this does not extend Order\Base or
  * write to order meta: a Smart Return produces an email-only printcode, exactly
@@ -113,10 +116,17 @@ class Smart_Returns_Service implements Smart_Returns_Service_Interface {
 	}
 
 	/**
+	 * Consumer countries whose Smart Returns run on V4.
+	 *
+	 * @var string[]
+	 */
+	private const V4_CONSUMER_COUNTRIES = array( 'NL', 'BE' );
+
+	/**
 	 * Generate a Smart Return printcode for the given order.
 	 *
-	 * Routes an NL order to the V4 return/generate endpoint (retailPrint) and
-	 * returns a normalized array carrying the printcode image; a non-NL order runs
+	 * Routes an NL or BE order to the V4 return/generate endpoint (retailPrint) and
+	 * returns a normalized array carrying the printcode image; any other order runs
 	 * the untouched legacy pipeline, whose raw response shape Order\Single already
 	 * handles.
 	 *
@@ -125,16 +135,22 @@ class Smart_Returns_Service implements Smart_Returns_Service_Interface {
 	 * @return array Normalized V4 result (api_version = v4) or the legacy response array.
 	 *
 	 * @throws \Exception If the SDK request fails (converted to the legacy error shape),
-	 *                    or the response carries no usable printcode image.
+	 *                    or the response carries no PrintcodeLabel the email can embed.
 	 */
 	public function generate( \WC_Order $order ): array {
-		if ( 'NL' !== $order->get_shipping_country() ) {
+		if ( ! in_array( $order->get_shipping_country(), self::V4_CONSUMER_COUNTRIES, true ) ) {
 			return $this->legacy_service()->generate( $order );
 		}
 
 		$item_info = $this->item_info( $order );
-		$fields    = self::map_fields(
-			$item_info->customer,
+		$customer  = $item_info->customer;
+
+		if ( 'BE' === ( $item_info->store['country'] ?? '' ) ) {
+			$customer = self::with_home_return_address( $customer, $this->settings() );
+		}
+
+		$fields = self::map_fields(
+			$customer,
 			$item_info->store,
 			array(
 				'first_name' => $order->get_shipping_first_name(),
@@ -153,18 +169,20 @@ class Smart_Returns_Service implements Smart_Returns_Service_Interface {
 	/**
 	 * Send the request and normalize the response into the printcode array.
 	 *
-	 * The response is only accepted when it carries an image the consumer email
-	 * can embed (see PRINTCODE_MIME_TYPES): PostNL's instruction for retailPrint
-	 * is to send the consumer the printcode, never a PDF, so an unexpected format
-	 * fails loudly here instead of reaching the customer as a broken image with
-	 * the document attached.
+	 * The response is only accepted when it carries a PrintcodeLabel in an image
+	 * format the consumer email can embed (see PRINTCODE_MIME_TYPES); the full
+	 * return Label is never sent. PostNL's instruction for retailPrint is to send
+	 * the consumer the printcode, never a PDF, so an unexpected format fails
+	 * loudly here instead of reaching the customer as a broken image with the
+	 * document attached.
 	 *
 	 * @param ReturnShipmentRequest $request      Built return/generate request.
 	 * @param string                $order_number Merchant order number, used in log entries.
 	 *
 	 * @return array Normalized printcode result (api_version = v4).
 	 *
-	 * @throws \Exception If the SDK request fails or the response has no usable image.
+	 * @throws \Exception If the SDK request fails, the response has no PrintcodeLabel,
+	 *                    or the PrintcodeLabel cannot be embedded in the email.
 	 */
 	protected function create_printcode( ReturnShipmentRequest $request, string $order_number ): array {
 		$response = $this->generate_smart_return( $request, $order_number );
@@ -177,58 +195,62 @@ class Smart_Returns_Service implements Smart_Returns_Service_Interface {
 			);
 		}
 
-		$candidates = array();
-		$rejected   = array();
+		$chosen               = null;
+		$returned             = array();
+		$has_content          = false;
+		$printcode_not_inline = false;
 
 		foreach ( Response_Mapper::get_labels( $item ) as $label ) {
-			if ( '' === Response_Mapper::decode_content( $label ) ) {
+			$output_type = self::label_output_type( $label );
+			$is_empty    = '' === Response_Mapper::decode_content( $label );
+			$returned[]  = self::describe_label( $label ) . '/' . $output_type . ( $is_empty ? ' (empty)' : '' );
+
+			if ( $is_empty ) {
 				continue;
 			}
 
-			$output_type = self::label_output_type( $label );
+			$has_content = true;
 
-			if ( isset( self::PRINTCODE_MIME_TYPES[ $output_type ] ) ) {
-				$candidates[] = $label;
-			} else {
-				$rejected[] = $output_type;
+			if ( ! self::is_printcode_label( $label ) ) {
+				continue;
+			}
+
+			if ( ! isset( self::PRINTCODE_MIME_TYPES[ $output_type ] ) ) {
+				$printcode_not_inline = true;
+				continue;
+			}
+
+			if ( null === $chosen ) {
+				$chosen = $label;
 			}
 		}
 
-		if ( empty( $candidates ) ) {
-			if ( ! empty( $rejected ) ) {
-				$this->logger->error(
-					sprintf(
-						'V4 smart return for order "%1$s" answered with no embeddable printcode image; returned output type(s): %2$s. The consumer email was not sent.',
-						$order_number,
-						implode( ', ', $rejected )
-					)
+		if ( null === $chosen ) {
+			$this->logger->error(
+				sprintf(
+					'V4 smart return for order "%1$s" answered with no embeddable PrintcodeLabel; returned label(s): %2$s. The consumer email was not sent.',
+					$order_number,
+					empty( $returned ) ? 'none' : implode( ', ', $returned )
+				)
+			);
+
+			if ( ! $has_content ) {
+				throw new \Exception(
+					esc_html__( 'Cannot create the Smart Return. Printcode content is missing.', 'postnl-for-woocommerce' )
 				);
+			}
+
+			if ( $printcode_not_inline ) {
 				throw new \Exception(
 					esc_html__( 'Cannot create the Smart Return. PostNL returned the printcode in a format that cannot be shown in the customer email. Check the PostNL logs for details.', 'postnl-for-woocommerce' )
 				);
 			}
 
 			throw new \Exception(
-				esc_html__( 'Cannot create the Smart Return. Printcode content is missing.', 'postnl-for-woocommerce' )
+				esc_html__( 'Cannot create the Smart Return. The Smart Return printcode could not be found.', 'postnl-for-woocommerce' )
 			);
 		}
 
-		if ( count( $candidates ) > 1 || ! empty( $rejected ) ) {
-			// Which document combinations return/generate can produce is still a
-			// sandbox question (flip checklist); record what arrived so a wrong
-			// pick is traceable instead of invisible.
-			$this->logger->warning(
-				sprintf(
-					'V4 smart return for order "%1$s" returned %2$d usable label(s) (types: %3$s)%4$s; the first usable one was emailed.',
-					$order_number,
-					count( $candidates ),
-					implode( ', ', array_map( array( __CLASS__, 'describe_label' ), $candidates ) ),
-					empty( $rejected ) ? '' : ' plus rejected type(s): ' . implode( ', ', $rejected )
-				)
-			);
-		}
-
-		$chosen      = $candidates[0];
 		$output_type = self::label_output_type( $chosen );
 		$barcode     = Response_Mapper::get_barcode( $item );
 
@@ -294,6 +316,48 @@ class Smart_Returns_Service implements Smart_Returns_Service_Interface {
 	 */
 	protected function legacy_service(): Smart_Returns_Service_Interface {
 		return new Legacy_Smart_Returns_Service();
+	}
+
+	/**
+	 * Point the return receiver at the merchant's home return address.
+	 *
+	 * Item_Info sends a business reply number (Antwoordnummer) when "Return to home
+	 * address" is off, but reply numbers exist for NL stores only, so a Belgian
+	 * store would send an empty one.
+	 *
+	 * @since 6.0.0
+	 *
+	 * @param array    $customer Legacy Smart_Returns\Item_Info::$customer.
+	 * @param Settings $settings Plugin settings.
+	 * @return array The customer array with the home return address.
+	 *
+	 * @throws \Exception If the street, house number, zipcode or city of the return address is empty.
+	 */
+	protected static function with_home_return_address( array $customer, Settings $settings ): array {
+		$customer['return_address_1']           = (string) $settings->get_return_address_street();
+		$customer['return_address_2']           = (string) $settings->get_return_address_house_no();
+		$customer['return_address_house_noext'] = (string) $settings->get_return_address_house_noext();
+		$customer['return_address_city']        = (string) $settings->get_return_city();
+		$customer['return_address_zip']         = (string) $settings->get_return_zipcode();
+
+		foreach ( array( 'return_address_1', 'return_address_2', 'return_address_city', 'return_address_zip' ) as $field ) {
+			if ( '' === trim( $customer[ $field ] ) ) {
+				throw new \Exception(
+					esc_html__( 'Cannot create the Smart Return. Fill in the street, house number, zipcode and city of your return address in the PostNL settings.', 'postnl-for-woocommerce' )
+				);
+			}
+		}
+
+		return $customer;
+	}
+
+	/**
+	 * Plugin settings used to resolve the home return address.
+	 *
+	 * @return Settings
+	 */
+	protected function settings(): Settings {
+		return Settings::get_instance();
 	}
 
 	/**
@@ -372,8 +436,22 @@ class Smart_Returns_Service implements Smart_Returns_Service_Interface {
 	}
 
 	/**
-	 * Describe a label for a log entry: its labelType, or its output type when
-	 * the response does not name the document.
+	 * Whether a label is the printcode the consumer shows at the counter.
+	 *
+	 * return/generate answers with the full return Label and the PrintcodeLabel;
+	 * only the latter may reach the consumer, as on the legacy branch.
+	 *
+	 * @param Label $label Label object from the response.
+	 * @return bool
+	 */
+	private static function is_printcode_label( Label $label ): bool {
+		// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- Third-party SDK DTO property.
+		return null !== $label->labelType && 0 === strcasecmp( trim( $label->labelType ), 'PrintcodeLabel' );
+	}
+
+	/**
+	 * Describe a label for a log entry: its labelType, or "?" when the response
+	 * does not name the document.
 	 *
 	 * @param Label $label Label object from the response.
 	 * @return string
@@ -385,7 +463,7 @@ class Smart_Returns_Service implements Smart_Returns_Service_Interface {
 			return $label->labelType;
 		}
 
-		return self::label_output_type( $label );
+		return '?';
 	}
 
 	/**

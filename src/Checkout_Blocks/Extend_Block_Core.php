@@ -9,6 +9,7 @@ use PostNLWooCommerce\Frontend\Container;
 use PostNLWooCommerce\Frontend\Checkout_Fields;
 use PostNLWooCommerce\Utils;
 use PostNLWooCommerce\Address_Utils;
+use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -70,9 +71,19 @@ class Extend_Block_Core {
 
 	/**
 	 * Validate address in cart.
-	 * Only shows validation error for NL addresses.
+	 * Only shows validation error for NL addresses shipped with PostNL.
+	 *
+	 * @param \WP_Error $errors Cart errors collected by the Store API.
+	 * @param \WC_Cart  $cart   Cart object.
+	 *
+	 * @return void
 	 */
 	public function postnl_validate_address_in_cart( $errors, $cart ) {
+		// Keep the invalid address marker so a switch back to a PostNL rate stays blocked until the address is checked again.
+		if ( Utils::is_local_pickup_chosen() ) {
+			return;
+		}
+
 		// Only validate NL addresses
 		$shipping_country = WC()->customer ? WC()->customer->get_shipping_country() : '';
 		if ( 'NL' !== $shipping_country ) {
@@ -310,6 +321,11 @@ class Extend_Block_Core {
 		// Update billing and shipping house numbers
 		$order->update_meta_data( '_shipping_house_number', $shipping_house_number );
 
+		if ( Utils::is_local_pickup_order( $order ) ) {
+			$order->save_meta_data();
+			return;
+		}
+
 		/**
 		 * Prepare Pickup Data
 		 */
@@ -345,6 +361,12 @@ class Extend_Block_Core {
 		);
 
 		if ( ! empty( $drop_data['frontend']['dropoff_points'] ) ) {
+			$locker_error = Dropoff_Points::adults_only_locker_error( $drop_data['frontend']['dropoff_points_type'] );
+
+			if ( '' !== $locker_error ) {
+				throw new RouteException( 'postnl_adults_only_parcel_locker', esc_html( $locker_error ), 400 );
+			}
+
 			$order->update_meta_data( '_postnl_order_metadata', $drop_data );
 		} elseif ( ! empty( $delivery_day_data['frontend']['delivery_day'] ) ) {
 			// Save Delivery Day Data
@@ -424,6 +446,20 @@ class Extend_Block_Core {
 			WC()->customer->save();
 		}
 
+		if ( Utils::is_local_pickup_chosen() ) {
+			Utils::clear_postnl_checkout_session();
+			wp_send_json_success(
+				array(
+					'message'          => esc_html__( 'No delivery options for Local pickup.', 'postnl-for-woocommerce' ),
+					'show_container'   => false,
+					'delivery_options' => array(),
+					'dropoff_options'  => array(),
+				),
+				200
+			);
+			wp_die();
+		}
+
 		// If not NL, clear session and return
 		if ( ! in_array( $shipping_country, array( 'NL', 'BE' ), true ) ) {
 			Utils::clear_postnl_checkout_session();
@@ -442,6 +478,7 @@ class Extend_Block_Core {
 		// Check if required fields are present
 		if (
 			empty( $sanitized_data['shipping_postcode'] )
+			|| ! Address_Utils::is_postcode_complete( $shipping_country, $sanitized_data['shipping_postcode'] )
 			||
 			(
 				$this->settings->is_reorder_nl_address_enabled()
@@ -549,19 +586,7 @@ class Extend_Block_Core {
 			$delivery_options = $delivery_day->get_content_data( $checkout_data['response'], $checkout_data['post_data'] );
 			$dropoff_options  = $dropoff->get_content_data( $checkout_data['response'], $checkout_data['post_data'] );
 		} catch ( \Throwable $e ) {
-			Utils::clear_postnl_checkout_session();
-			wp_send_json_success(
-				array(
-					'message'           => __( 'Failed to fetch delivery options.', 'postnl-for-woocommerce' ),
-					'show_container'    => false,
-					'lookup_failed'     => true,
-					'validated_address' => $validated_address,
-					'delivery_options'  => array(),
-					'dropoff_options'   => array(),
-				),
-				200
-			);
-			wp_die();
+			$this->send_delivery_options_failure( $validated_address, $e );
 		}
 
 		$is_free_shipping = Utils::is_free_shipping_applied();
@@ -649,20 +674,30 @@ class Extend_Block_Core {
 			wp_die();
 
 		} catch ( \Exception $e ) {
-			// If fetching delivery options fails.
-			Utils::clear_postnl_checkout_session();
-			wp_send_json_success(
-				array(
-					'message'           => __( 'Failed to fetch delivery options.', 'postnl-for-woocommerce' ),
-					'show_container'    => false,
-					'lookup_failed'     => true,
-					'validated_address' => $validated_address,
-					'delivery_options'  => array(),
-					'dropoff_options'   => array(),
-				),
-				200
-			);
-			wp_die();
+			$this->send_delivery_options_failure( $validated_address, $e );
 		}
+	}
+
+	/**
+	 * Log the failed lookup and send the empty delivery options response.
+	 *
+	 * @param array|null $validated_address Validated address from the session.
+	 * @param \Throwable $exception         Exception or error thrown by the lookup.
+	 */
+	private function send_delivery_options_failure( $validated_address, \Throwable $exception ) {
+		Container::log_delivery_options_failure( $exception, 'blocks' );
+		Utils::clear_postnl_checkout_session();
+		wp_send_json_success(
+			array(
+				'message'           => __( 'Failed to fetch delivery options.', 'postnl-for-woocommerce' ),
+				'show_container'    => false,
+				'lookup_failed'     => true,
+				'validated_address' => $validated_address,
+				'delivery_options'  => array(),
+				'dropoff_options'   => array(),
+			),
+			200
+		);
+		wp_die();
 	}
 }

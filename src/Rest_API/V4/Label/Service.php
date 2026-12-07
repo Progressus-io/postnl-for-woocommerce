@@ -497,6 +497,26 @@ class Service extends Order_Base implements Label_Service_Interface {
 	}
 
 	/**
+	 * Resolve the morning guarantee from the end of the slot the customer chose.
+	 *
+	 * The V4 checkout stores an 08:00-10:00 slot and the released checkout an 08:00-12:00
+	 * one, so an order placed before the update keeps its before 12:00. A slot ending at
+	 * 10:00 or earlier, or with no readable end, ships before 10:00.
+	 *
+	 * @param Shipping\Item_Info $item_info Parsed legacy item info.
+	 * @return string '10:00' or '12:00'.
+	 */
+	private function resolve_morning_guarantee( Shipping\Item_Info $item_info ): string {
+		$end = Utils::get_hour_min( (string) ( $item_info->delivery_day['to'] ?? '' ) );
+
+		if ( 1 !== preg_match( '/^\d{2}:\d{2}$/', $end ) || '10:00' >= $end ) {
+			return '10:00';
+		}
+
+		return '12:00';
+	}
+
+	/**
 	 * Resolve the handover date to send on a delivery-day or pickup label.
 	 *
 	 * V4 labelconfirm has no delivery-date field — the customer's date is chosen at
@@ -630,6 +650,10 @@ class Service extends Order_Base implements Label_Service_Interface {
 
 		if ( 'standard' !== $window && ! $this->has_window_passed( $item_info ) ) {
 			$services['deliveryWindow'] = $window;
+
+			if ( 'morning' === $window ) {
+				$services['guaranteedBefore'] = $this->resolve_morning_guarantee( $item_info );
+			}
 		}
 
 		return array(

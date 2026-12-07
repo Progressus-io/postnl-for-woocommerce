@@ -121,7 +121,8 @@ class Single extends Base {
 	public function add_meta_box( $post_type, $post_or_order_object ) {
 		$order = $this->init_order_object( $post_or_order_object );
 
-		if ( ! is_a( $order, 'WC_Order' ) || ! $this->is_postnl_shipping_method( $order ) ) {
+		// An order that already has a label keeps the box, so the label stays downloadable.
+		if ( ! is_a( $order, 'WC_Order' ) || ( ! $this->is_postnl_shipping_method( $order ) && ! $this->have_label_file( $order ) ) ) {
 			return;
 		}
 
@@ -379,9 +380,16 @@ class Single extends Base {
 
 	/**
 	 * Adds an 'Send Smart Return' button.
+	 *
+	 * Belgian consumers can only return through Smart Return on V4.
+	 *
+	 * @param \WC_Order $order Order object.
 	 */
 	public function send_smart_return_email_html( $order ) {
-		if ( 'NL' === $order->get_shipping_country() && $this->settings->is_smart_return_enabled() ) {
+		$country = $order->get_shipping_country();
+		$allowed = 'NL' === $country || ( 'BE' === $country && $this->service_factory()->uses_v4_for( 'smart_returns' ) );
+
+		if ( $allowed && $this->settings->is_smart_return_enabled() ) {
 			$check_for_barcode = empty( $this->get_backend_data( $order->get_ID() ) );
 			?>
 			<hr id="postnl_break_2">

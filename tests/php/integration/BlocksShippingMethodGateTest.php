@@ -552,14 +552,32 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * @testdox The blocks lookup answers normally before any method is chosen.
+	 * @testdox The blocks lookup answers normally before any method is chosen, when WooCommerce defaults to a linked rate.
 	 */
 	public function test_lookup_proceeds_without_chosen_method(): void {
 		$this->prepare_cart( '' );
 
 		$response = $this->run_blocks_lookup();
 
+		// The lookup recalculates shipping, so WooCommerce picks the first rate before the gate reads the choice.
+		$this->assertSame( array( 'flat_rate:' . $this->instances['flat_rate'] ), WC()->session->get( 'chosen_shipping_methods' ) );
 		$this->assertNotSame( self::GATE_MESSAGE, $response['data']['message'] );
+	}
+
+	/**
+	 * @testdox The blocks lookup hides the options before any method is chosen, when WooCommerce defaults to an unlinked rate.
+	 */
+	public function test_lookup_hides_options_when_the_default_rate_is_unlinked(): void {
+		$this->prepare_cart( '' );
+		$this->zone->delete_shipping_method( $this->instances['flat_rate'] );
+		// The shipping version has one-second resolution, so drop the rates and count cached with Flat rate.
+		WC()->session->__unset( 'shipping_for_package_0' );
+		delete_transient( 'wc_shipping_method_count' );
+
+		$response = $this->run_blocks_lookup();
+
+		$this->assertSame( array( 'free_shipping:' . $this->instances['free_shipping'] ), WC()->session->get( 'chosen_shipping_methods' ) );
+		$this->assertSame( self::GATE_MESSAGE, $response['data']['message'] );
 	}
 
 	/**

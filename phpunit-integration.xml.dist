@@ -8,6 +8,10 @@
 	displayDetailsOnPhpunitDeprecations="true"
 	displayDetailsOnTestsThatTriggerDeprecations="true"
 >
+	<php>
+		<!-- The suite peaks just above PHP's 128M default since the V4 pickup, smart return and label in the box suites landed. -->
+		<ini name="memory_limit" value="512M"/>
+	</php>
 	<testsuites>
 		<testsuite name="Integration">
 			<directory>tests/php/integration</directory>

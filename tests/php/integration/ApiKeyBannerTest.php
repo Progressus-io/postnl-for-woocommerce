@@ -817,6 +817,54 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox The $_dataName banner keeps its untranslated PostNL: label.
+	 * @dataProvider dutch_locale_provider
+	 *
+	 * @param string $locale Admin locale.
+	 */
+	public function test_dutch_banner_keeps_the_postnl_label( string $locale ): void {
+		$this->set_new_key_state( 'No' );
+		$this->go_to_screen( 'edit-shop_order' );
+
+		$this->assertStringContainsString( '<strong>PostNL:</strong>', $this->render_in_locale( $locale ) );
+	}
+
+	/**
+	 * Dutch admin locales.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function dutch_locale_provider(): array {
+		return array(
+			'nl_NL' => array( 'nl_NL' ),
+			'nl_BE' => array( 'nl_BE' ),
+		);
+	}
+
+	/**
+	 * @testdox The Remind me later AJAX call answers 403 for users who cannot manage WooCommerce.
+	 */
+	public function test_remind_later_ajax_answers_403_without_manage_woocommerce(): void {
+		$status  = null;
+		$capture = static function ( $status_header, $code ) use ( &$status ) {
+			$status = $code;
+
+			return $status_header;
+		};
+
+		wp_set_current_user( $this->create_user( 'editor', false ) );
+		add_filter( 'status_header', $capture, 10, 2 );
+
+		try {
+			$this->call_remind_later_ajax( wp_create_nonce( Api_Key_Banner::NONCE_ACTION ) );
+		} finally {
+			remove_filter( 'status_header', $capture, 10 );
+		}
+
+		$this->assertSame( 403, $status );
+	}
+
+	/**
 	 * Locales and banners with PostNL's full Dutch text.
 	 *
 	 * @return array<string, array{string, string, bool, string}>

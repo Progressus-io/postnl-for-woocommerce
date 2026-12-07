@@ -680,6 +680,199 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox In sandbox mode the banner follows the sandbox keys, not the production ones.
+	 */
+	public function test_banner_follows_the_sandbox_keys_in_sandbox_mode(): void {
+		$sandbox_hash = get_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION . '_sandbox' );
+		$this->set_new_key_state( 'Yes' );
+		$this->go_to_screen( 'edit-shop_order' );
+
+		$settings           = Settings::get_instance();
+		$settings->settings = array_merge(
+			$settings->settings,
+			array(
+				'environment_mode'     => 'sandbox',
+				'api_keys_sandbox'     => 'OLD-SANDBOX-123',
+				'api_keys_sandbox_new' => 'NEW-SANDBOX-456',
+			)
+		);
+
+		try {
+			$settings->set_api_key_new_validated( false, null, true );
+			$this->assertSame( Api_Key_Banner::BANNER_REQUEST_KEY, $this->rendered_banner(), 'A validated production key does not count in sandbox mode.' );
+
+			$settings->set_api_key_new_validated( true, 'NEW-SANDBOX-456', true );
+			$this->assertSame( '', $this->rendered_banner(), 'A validated sandbox key hides it in sandbox mode.' );
+
+			$settings->settings['api_keys_sandbox_new'] = 'OLD-SANDBOX-123';
+			$this->assertSame( Api_Key_Banner::BANNER_SAME_KEY, $this->rendered_banner(), 'The old sandbox key in the new sandbox field shows banner B.' );
+		} finally {
+			if ( false === $sandbox_hash ) {
+				delete_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION . '_sandbox' );
+			} else {
+				update_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION . '_sandbox', $sandbox_hash );
+			}
+		}
+	}
+
+	/**
+	 * @testdox The banner stays on the HPOS orders list after the Filter button adds action=-1 to the URL.
+	 */
+	public function test_banner_shows_on_the_filtered_hpos_list_with_an_empty_bulk_action(): void {
+		$this->set_new_key_state( 'No' );
+		$this->go_to_screen( 'woocommerce_page_wc-orders', array( 'action' => '-1', 'status' => 'all' ) );
+
+		$this->assertSame( Api_Key_Banner::BANNER_REQUEST_KEY, $this->rendered_banner() );
+	}
+
+	/**
+	 * @testdox Remind me later on the orders list also hides the banner on the PostNL settings page.
+	 */
+	public function test_remind_later_hides_the_banner_on_both_screens(): void {
+		$this->set_new_key_state( 'No' );
+		$this->go_to_screen( 'woocommerce_page_wc-settings', array( 'section' => 'postnl' ) );
+		$this->assertSame( Api_Key_Banner::BANNER_REQUEST_KEY, $this->rendered_banner(), 'Shown on the settings page before the click.' );
+
+		$this->go_to_screen( 'woocommerce_page_wc-orders' );
+		$this->banner()->remind_later( get_current_user_id() );
+
+		$this->go_to_screen( 'woocommerce_page_wc-settings', array( 'section' => 'postnl' ) );
+		$this->assertSame( '', $this->rendered_banner(), 'Hidden on the settings page after the click.' );
+	}
+
+	/**
+	 * @testdox The Remind me later script is not loaded while the banner is hidden for 24 hours.
+	 */
+	public function test_script_does_not_load_while_reminding_later(): void {
+		$this->set_new_key_state( 'No' );
+		$this->go_to_screen( 'edit-shop_order' );
+		$this->banner()->remind_later( get_current_user_id() );
+
+		$this->enqueue( 'edit.php' );
+
+		$this->assertFalse( wp_script_is( 'postnl-new-api-key-banner' ) );
+	}
+
+	/**
+	 * @testdox The Remind me later script gets the admin-ajax URL and the banner's AJAX action.
+	 */
+	public function test_script_gets_the_ajax_url_and_action(): void {
+		$this->set_new_key_state( 'No' );
+		$this->go_to_screen( 'edit-shop_order' );
+
+		$this->enqueue( 'edit.php' );
+
+		$data = (string) wp_scripts()->get_data( 'postnl-new-api-key-banner', 'data' );
+		$this->assertSame( 1, preg_match( '/var postnlNewApiKeyBanner = (\{.*\});/', $data, $matches ), 'The settings object is printed.' );
+
+		$config = json_decode( $matches[1], true );
+		$this->assertSame( admin_url( 'admin-ajax.php' ), $config['ajaxUrl'] );
+		$this->assertSame( Api_Key_Banner::AJAX_ACTION, $config['action'] );
+	}
+
+	/**
+	 * @testdox Only logged-in users reach Remind me later, and the 5.9.14 dismiss action is gone.
+	 */
+	public function test_only_the_logged_in_remind_later_action_is_registered(): void {
+		$registered = $this->with_banner(
+			static function () {
+				return array(
+					'remind'         => has_action( 'wp_ajax_' . Api_Key_Banner::AJAX_ACTION ),
+					'remind_nopriv'  => has_action( 'wp_ajax_nopriv_' . Api_Key_Banner::AJAX_ACTION ),
+					'dismiss'        => has_action( 'wp_ajax_postnl_dismiss_new_api_key_banner' ),
+					'dismiss_nopriv' => has_action( 'wp_ajax_nopriv_postnl_dismiss_new_api_key_banner' ),
+				);
+			}
+		);
+
+		$this->assertTrue( $registered['remind'] );
+		$this->assertFalse( $registered['remind_nopriv'] );
+		$this->assertFalse( $registered['dismiss'] );
+		$this->assertFalse( $registered['dismiss_nopriv'] );
+	}
+
+	/**
+	 * @testdox The $_dataName banner uses PostNL's Dutch copy word for word and always writes API-key with a dash.
+	 * @dataProvider dutch_copy_provider
+	 *
+	 * @param string $locale         Admin locale.
+	 * @param string $state          NewKey header value.
+	 * @param bool   $final_reminder Whether the final reminder is switched on.
+	 * @param string $copy           PostNL's Dutch banner text.
+	 */
+	public function test_dutch_copy_matches_postnl_and_spells_api_key_with_a_dash( string $locale, string $state, bool $final_reminder, string $copy ): void {
+		$this->set_new_key_state( $state );
+		$this->go_to_screen( 'edit-shop_order' );
+
+		if ( $final_reminder ) {
+			add_filter( 'postnl_api_key_banner_final_reminder_enabled', '__return_true' );
+		}
+
+		$html = $this->render_in_locale( $locale );
+
+		$this->assertStringContainsString( $copy, $html );
+		$this->assertMatchesRegularExpression( '/>\s*API-key aanvragen\s*<\/a>/', $html );
+		$this->assertMatchesRegularExpression( '/>\s*Herinner me later\s*<\/button>/', $html );
+		$this->assertStringNotContainsString( 'API key', $html, 'Dutch writes API-key.' );
+	}
+
+	/**
+	 * Locales and banners with PostNL's full Dutch text.
+	 *
+	 * @return array<string, array{string, string, bool, string}>
+	 */
+	public static function dutch_copy_provider(): array {
+		$banners = array(
+			'A' => array( 'No', false, 'Uit onze gegevens blijkt dat je nog geen nieuwe API-key hebt aangevraagd en ingevuld in je instellingen. Zonder nieuwe API-key kun je binnenkort geen gebruik meer maken van de PostNL plug-in in WooCommerce. Een nieuwe API-key vraag je simpel en snel aan via Mijn PostNL Zakelijk.' ),
+			'B' => array( 'Same', false, 'Uit onze gegevens blijkt dat je nog geen nieuwe API-key hebt ingevuld in je instellingen. Mogelijk heb je een bestaande API-key in het nieuwe API-key veld in je configuratie ingevuld. Zonder nieuwe API-key kun je binnenkort geen gebruik meer maken van de PostNL plug-in in WooCommerce. Een nieuwe API-key vraag je simpel en snel aan via Mijn PostNL Zakelijk.' ),
+			'C' => array( 'Entered', true, 'Let op: volgende week krijgt de PostNL plug-in een update waarvoor je een nieuwe API-key nodig hebt. Met je oude API-key kun je na deze update geen gebruik meer maken van de PostNL plug-in. Geen zorgen, want na het aanvragen van een nieuwe API-key verzend je ook na de update met PostNL zoals je gewend bent. Vraag daarom nu simpel en snel een nieuwe API-key aan via Mijn PostNL Zakelijk.' ),
+		);
+
+		$cases = array();
+		foreach ( array( 'nl_NL', 'nl_BE' ) as $locale ) {
+			foreach ( $banners as $name => $banner ) {
+				$cases[ "{$name} ({$locale})" ] = array_merge( array( $locale ), $banner );
+			}
+		}
+
+		return $cases;
+	}
+
+	/**
+	 * @testdox The English $_dataName banner never writes API-key with a dash.
+	 * @dataProvider english_provider
+	 *
+	 * @param string $state          NewKey header value.
+	 * @param bool   $final_reminder Whether the final reminder is switched on.
+	 */
+	public function test_english_copy_spells_api_key_without_a_dash( string $state, bool $final_reminder ): void {
+		$this->set_new_key_state( $state );
+		$this->go_to_screen( 'edit-shop_order' );
+
+		if ( $final_reminder ) {
+			add_filter( 'postnl_api_key_banner_final_reminder_enabled', '__return_true' );
+		}
+
+		$html = $this->render_in_locale( 'en_US' );
+
+		$this->assertStringContainsString( 'Request API key', $html );
+		$this->assertStringNotContainsString( 'API-key', $html );
+	}
+
+	/**
+	 * English banners.
+	 *
+	 * @return array<string, array{string, bool}>
+	 */
+	public static function english_provider(): array {
+		return array(
+			'A' => array( 'No', false ),
+			'B' => array( 'Same', false ),
+			'C' => array( 'Same', true ),
+		);
+	}
+
+	/**
 	 * Locales and banners with a phrase from the Dutch copy.
 	 *
 	 * @return array<string, array{string, string, bool, string}>

@@ -39,6 +39,10 @@ class Api_Key_BannerTest extends UnitTestCase {
 			define( 'DAY_IN_SECONDS', 86400 );
 		}
 
+		if ( ! defined( 'HOUR_IN_SECONDS' ) ) {
+			define( 'HOUR_IN_SECONDS', 3600 );
+		}
+
 		Functions\stubs( array( '__' ) );
 
 		$this->sut = new Api_Key_Banner();
@@ -109,6 +113,15 @@ class Api_Key_BannerTest extends UnitTestCase {
 	}
 
 	/**
+	 * @testdox A NewKey value outside No, Same, Entered and Yes gets banner A, or C once the final reminder is on.
+	 */
+	public function test_unknown_state_gets_the_request_banner(): void {
+		$this->assertSame( Api_Key_Banner::BANNER_REQUEST_KEY, $this->sut->get_banner_for_state( '', false ) );
+		$this->assertSame( Api_Key_Banner::BANNER_REQUEST_KEY, $this->sut->get_banner_for_state( 'yes', false ), 'The check is case-sensitive, as the header values are.' );
+		$this->assertSame( Api_Key_Banner::BANNER_FINAL_REMINDER, $this->sut->get_banner_for_state( '', true ) );
+	}
+
+	/**
 	 * @testdox The final reminder is off by default.
 	 */
 	public function test_final_reminder_is_off_by_default(): void {
@@ -155,6 +168,9 @@ class Api_Key_BannerTest extends UnitTestCase {
 			'clicked 23h59m ago'      => array( static fn() => time() - DAY_IN_SECONDS + 60, true ),
 			'clicked exactly 24h ago' => array( static fn() => time() - DAY_IN_SECONDS, false ),
 			'clicked two days ago'    => array( static fn() => time() - 2 * DAY_IN_SECONDS, false ),
+			'clicked an hour ahead'   => array( static fn() => time() + HOUR_IN_SECONDS, true ),
+			'numeric string, 1h ago'  => array( static fn() => (string) ( time() - HOUR_IN_SECONDS ), true ),
+			'numeric string, 25h ago' => array( static fn() => (string) ( time() - DAY_IN_SECONDS - HOUR_IN_SECONDS ), false ),
 		);
 	}
 

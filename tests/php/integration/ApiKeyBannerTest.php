@@ -716,6 +716,25 @@ class ApiKeyBannerTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox A fresh install without an old key gets banner A until its new key passes the key check.
+	 */
+	public function test_fresh_install_without_an_old_key_gets_banner_a_until_the_new_key_passes(): void {
+		$this->set_new_key_state( 'No' );
+		$this->go_to_screen( 'edit-shop_order' );
+
+		$settings                       = Settings::get_instance();
+		$settings->settings['api_keys'] = '';
+
+		$this->assertSame( Api_Key_Banner::BANNER_REQUEST_KEY, $this->rendered_banner(), 'No keys at all.' );
+
+		$settings->settings['api_keys_new'] = self::NEW_KEY;
+		$this->assertSame( Api_Key_Banner::BANNER_REQUEST_KEY, $this->rendered_banner(), 'A new key that has not passed the key check.' );
+
+		$settings->set_api_key_new_validated( true, self::NEW_KEY, false );
+		$this->assertSame( '', $this->rendered_banner(), 'Gone once the new key passes.' );
+	}
+
+	/**
 	 * @testdox The banner stays on the HPOS orders list after the Filter button adds action=-1 to the URL.
 	 */
 	public function test_banner_shows_on_the_filtered_hpos_list_with_an_empty_bulk_action(): void {

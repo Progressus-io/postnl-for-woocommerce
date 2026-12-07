@@ -623,4 +623,124 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 		$this->assertSame( 0, $this->api_calls );
 		$this->assertSame( '', trim( $output ) );
 	}
+
+	/**
+	 * Remove the session restore callbacks earlier lookups left on shutdown.
+	 *
+	 * @return int Number removed.
+	 */
+	private function unhook_session_restores(): int {
+		global $wp_filter;
+
+		$found = array();
+		if ( isset( $wp_filter['shutdown'] ) ) {
+			foreach ( $wp_filter['shutdown']->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					$function = $callback['function'];
+					if ( is_array( $function ) && $function[0] instanceof Extend_Block_Core && 'keep_saved_shipping_methods' === $function[1] ) {
+						$found[] = array( $function, $priority );
+					}
+				}
+			}
+		}
+
+		foreach ( $found as list( $function, $priority ) ) {
+			remove_action( 'shutdown', $function, $priority );
+		}
+
+		return count( $found );
+	}
+
+	/**
+	 * Split the cart into two identical packages.
+	 *
+	 * @param array $packages Shipping packages.
+	 *
+	 * @return array
+	 */
+	public function split_into_two_packages( $packages ) {
+		return array( $packages[0], $packages[0] );
+	}
+
+	/**
+	 * Choose a rate per package and record both packages' rates, so WooCommerce keeps the choice.
+	 *
+	 * @param string[] $chosen Chosen rate id per package.
+	 */
+	private function choose_for_two_packages( array $chosen ): void {
+		$rate_ids = array( 'flat_rate:' . $this->instances['flat_rate'], 'free_shipping:' . $this->instances['free_shipping'] );
+
+		WC()->session->set( 'chosen_shipping_methods', $chosen );
+		WC()->session->set( 'previous_shipping_methods', array( $rate_ids, $rate_ids ) );
+		WC()->session->set( 'shipping_method_counts', array( 2, 2 ) );
+	}
+
+	/**
+	 * @testdox The blocks lookup puts the saved shipping method back on shutdown, before WooCommerce saves the session.
+	 */
+	public function test_lookup_hooks_the_session_restore_before_the_session_save(): void {
+		$this->prepare_cart( 'flat_rate' );
+		$this->unhook_session_restores();
+
+		$this->run_blocks_lookup();
+
+		$restore_priority = null;
+		foreach ( $GLOBALS['wp_filter']['shutdown']->callbacks as $priority => $callbacks ) {
+			foreach ( $callbacks as $callback ) {
+				if ( is_array( $callback['function'] ) && $callback['function'][0] instanceof Extend_Block_Core && 'keep_saved_shipping_methods' === $callback['function'][1] ) {
+					$restore_priority = $priority;
+				}
+			}
+		}
+
+		$save_priority = has_action( 'shutdown', array( WC()->session, 'save_data' ) );
+
+		$this->assertSame( 1, $this->unhook_session_restores(), 'The lookup must hook the restore once.' );
+		$this->assertIsInt( $save_priority, 'WooCommerce must save the session on shutdown.' );
+		$this->assertLessThan( $save_priority, $restore_priority );
+	}
+
+	/**
+	 * @testdox The blocks lookup answers normally when a second package ships with a linked method.
+	 */
+	public function test_lookup_proceeds_when_a_second_package_is_linked(): void {
+		$this->prepare_cart( 'free_shipping' );
+		$chosen = array(
+			'free_shipping:' . $this->instances['free_shipping'],
+			'flat_rate:' . $this->instances['flat_rate'],
+		);
+		$this->choose_for_two_packages( $chosen );
+		add_filter( 'woocommerce_cart_shipping_packages', array( $this, 'split_into_two_packages' ) );
+
+		try {
+			$response = $this->run_blocks_lookup();
+		} finally {
+			remove_filter( 'woocommerce_cart_shipping_packages', array( $this, 'split_into_two_packages' ) );
+			$this->unhook_session_restores();
+		}
+
+		$this->assertSame( $chosen, WC()->session->get( 'chosen_shipping_methods' ), 'Each package must keep its chosen rate.' );
+		$this->assertNotSame( self::GATE_MESSAGE, $response['data']['message'] );
+		$this->assertSame( 1, $this->api_calls );
+	}
+
+	/**
+	 * @testdox The blocks lookup hides the options when every package ships with an unlinked method.
+	 */
+	public function test_lookup_hides_options_when_every_package_is_unlinked(): void {
+		$this->prepare_cart( 'free_shipping' );
+		$chosen = array_fill( 0, 2, 'free_shipping:' . $this->instances['free_shipping'] );
+		$this->choose_for_two_packages( $chosen );
+		add_filter( 'woocommerce_cart_shipping_packages', array( $this, 'split_into_two_packages' ) );
+
+		try {
+			$response = $this->run_blocks_lookup();
+		} finally {
+			remove_filter( 'woocommerce_cart_shipping_packages', array( $this, 'split_into_two_packages' ) );
+			$this->unhook_session_restores();
+		}
+
+		$this->assertSame( $chosen, WC()->session->get( 'chosen_shipping_methods' ) );
+		$this->assertSame( self::GATE_MESSAGE, $response['data']['message'] );
+	}
 }

@@ -9,6 +9,7 @@ use PostNLWooCommerce\Frontend\Container;
 use PostNLWooCommerce\Frontend\Checkout_Fields;
 use PostNLWooCommerce\Utils;
 use PostNLWooCommerce\Address_Utils;
+use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -360,6 +361,12 @@ class Extend_Block_Core {
 		);
 
 		if ( ! empty( $drop_data['frontend']['dropoff_points'] ) ) {
+			$locker_error = Dropoff_Points::adults_only_locker_error( $drop_data['frontend']['dropoff_points_type'] );
+
+			if ( '' !== $locker_error ) {
+				throw new RouteException( 'postnl_adults_only_parcel_locker', esc_html( $locker_error ), 400 );
+			}
+
 			$order->update_meta_data( '_postnl_order_metadata', $drop_data );
 		} elseif ( ! empty( $delivery_day_data['frontend']['delivery_day'] ) ) {
 			// Save Delivery Day Data

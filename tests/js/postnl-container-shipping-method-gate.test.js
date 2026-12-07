@@ -43,6 +43,7 @@ const cart = {
 	rateId: LINKED,
 	extraPackageRateIds: [],
 	address: null,
+	rateSaving: false,
 };
 
 /**
@@ -82,6 +83,7 @@ function mockSelect() {
 		} ),
 		getCartTotals: () => ( { shipping_total: '500' } ),
 		getCustomerData: () => ( { shippingAddress: cart.address } ),
+		isShippingRateBeingSelected: () => cart.rateSaving,
 		isComplete: () => false,
 	};
 }
@@ -110,6 +112,7 @@ describe( 'PostNL Container Block - shipping method gate', () => {
 		cart.rateId = LINKED;
 		cart.extraPackageRateIds = [];
 		cart.address = makeAddress();
+		cart.rateSaving = false;
 
 		getSetting.mockImplementation( ( key, fallback ) =>
 			'postnl-for-woocommerce-blocks_data' === key ? postnlData : fallback
@@ -324,6 +327,45 @@ describe( 'PostNL Container Block - shipping method gate', () => {
 		expect(
 			container.querySelector( '.postnl_checkout_tab_list' )
 		).not.toBeNull();
+	} );
+
+	it( 'looks up once the rate save finishes, with the same address object', async () => {
+		cart.rateId = UNLINKED;
+		const { container, rerender } = renderBlock();
+		await runLookupDebounce();
+
+		cart.rateId = LINKED;
+		cart.rateSaving = true;
+		rerender( <Block checkoutExtensionData={ checkoutExtensionData } /> );
+		await runLookupDebounce();
+		expect( axios.post ).not.toHaveBeenCalled();
+
+		// Only the saving flag changes: no cart refresh hands over a new address.
+		cart.rateSaving = false;
+		rerender( <Block checkoutExtensionData={ checkoutExtensionData } /> );
+		await runLookupDebounce();
+
+		expect( axios.post ).toHaveBeenCalledTimes( 1 );
+		expect(
+			container.querySelector( '.postnl_checkout_tab_list' )
+		).not.toBeNull();
+	} );
+
+	it( 'hides the options and clears the fee while the switch to an unlinked method is saving', async () => {
+		const { container, rerender } = renderBlock();
+		await runLookupDebounce();
+		window.wc.blocksCheckout.extensionCartUpdate.mockClear();
+
+		cart.rateId = UNLINKED;
+		cart.rateSaving = true;
+		rerender( <Block checkoutExtensionData={ checkoutExtensionData } /> );
+
+		expect(
+			container.querySelector( '.postnl_checkout_tab_list' )
+		).toBeNull();
+		expect(
+			window.wc.blocksCheckout.extensionCartUpdate
+		).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'follows the first package when a second package ships with a linked method', async () => {

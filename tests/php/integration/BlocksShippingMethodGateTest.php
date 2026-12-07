@@ -763,4 +763,51 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 		$this->assertSame( $chosen, WC()->session->get( 'chosen_shipping_methods' ) );
 		$this->assertSame( self::GATE_MESSAGE, $response['data']['message'] );
 	}
+
+	/**
+	 * Split the cart into two packages and mark the first one to get no rates.
+	 *
+	 * @param array $packages Shipping packages.
+	 *
+	 * @return array
+	 */
+	public function split_with_a_first_package_without_rates( $packages ) {
+		$first                        = $packages[0];
+		$first['pr355_test_no_rates'] = true;
+
+		return array( $first, $packages[0] );
+	}
+
+	/**
+	 * Drop the rates of the package marked by split_with_a_first_package_without_rates().
+	 *
+	 * @param array $rates   Package rates.
+	 * @param array $package Package.
+	 *
+	 * @return array
+	 */
+	public function drop_rates_of_marked_package( $rates, $package ) {
+		return empty( $package['pr355_test_no_rates'] ) ? $rates : array();
+	}
+
+	/**
+	 * @testdox The blocks lookup hides the options when a package without rates comes before an unlinked one.
+	 */
+	public function test_lookup_hides_options_when_a_later_package_is_unlinked(): void {
+		$this->prepare_cart( 'free_shipping' );
+		$this->choose_for_two_packages( array( '', 'free_shipping:' . $this->instances['free_shipping'] ) );
+		add_filter( 'woocommerce_cart_shipping_packages', array( $this, 'split_with_a_first_package_without_rates' ) );
+		add_filter( 'woocommerce_package_rates', array( $this, 'drop_rates_of_marked_package' ), 99, 2 );
+
+		try {
+			$response = $this->run_blocks_lookup();
+		} finally {
+			remove_filter( 'woocommerce_cart_shipping_packages', array( $this, 'split_with_a_first_package_without_rates' ) );
+			remove_filter( 'woocommerce_package_rates', array( $this, 'drop_rates_of_marked_package' ), 99 );
+			$this->unhook_session_restores();
+		}
+
+		$this->assertSame( 'free_shipping:' . $this->instances['free_shipping'], WC()->session->get( 'chosen_shipping_methods' )[1] ?? null );
+		$this->assertSame( self::GATE_MESSAGE, $response['data']['message'] );
+	}
 }

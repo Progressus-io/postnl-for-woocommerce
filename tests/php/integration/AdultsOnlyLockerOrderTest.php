@@ -80,6 +80,13 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 	private $hooked_handlers = array();
 
 	/**
+	 * Output printed before the classic checkout's first wp_die(), or null before that call.
+	 *
+	 * @var string|null
+	 */
+	private $sent_response = null;
+
+	/**
 	 * Set up an NL store with pickup points, a flat rate and bank transfer.
 	 */
 	protected function setUp(): void {
@@ -226,10 +233,15 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 	/**
 	 * Replace wp_die() so the classic checkout's JSON response doesn't end the run.
 	 *
+	 * A real request ends at the first wp_die(), so only the output printed until then is kept as the response.
+	 *
 	 * @return callable
 	 */
 	public function get_die_handler(): callable {
-		return static function () {
+		return function () {
+			if ( null === $this->sent_response ) {
+				$this->sent_response = (string) ob_get_contents();
+			}
 			throw new \Error( 'wp_die' );
 		};
 	}
@@ -494,6 +506,7 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 
 		add_filter( 'wp_doing_ajax', '__return_true' );
 
+		$this->sent_response = null;
 		ob_start();
 		try {
 			WC()->checkout()->process_checkout();
@@ -503,28 +516,31 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 			$output = (string) ob_get_clean();
 		}
 
-		$result = json_decode( $output, true );
+		$this->assertNotNull( $this->sent_response, 'The classic checkout must end with wp_die(): ' . $output );
+		$response = $this->sent_response;
+
+		$result = json_decode( $response, true );
 		$this->assertIsArray( $result, 'The classic checkout must answer with JSON: ' . $output );
 
 		if ( 'success' === ( $result['result'] ?? '' ) ) {
 			preg_match( '/order-received\/(\d+)/', (string) $result['redirect'], $matches );
-			$this->assertNotEmpty( $matches, 'The order must be created: ' . $output );
+			$this->assertNotEmpty( $matches, 'The order must be created: ' . $response );
 			$this->post_ids[] = (int) $matches[1];
 
 			return array(
 				'refused'  => false,
 				'order_id' => (int) $matches[1],
-				'detail'   => $output,
+				'detail'   => $response,
 			);
 		}
 
-		$this->assertSame( 'failure', $result['result'] ?? '', $output );
-		$this->assertStringContainsString( '18+ products. Please choose another pickup point.', (string) ( $result['messages'] ?? '' ), 'Only the locker rule may stop this order: ' . $output );
+		$this->assertSame( 'failure', $result['result'] ?? '', $response );
+		$this->assertStringContainsString( '18+ products. Please choose another pickup point.', (string) ( $result['messages'] ?? '' ), 'Only the locker rule may stop this order: ' . $response );
 
 		return array(
 			'refused'  => true,
 			'order_id' => 0,
-			'detail'   => $output,
+			'detail'   => $response,
 		);
 	}
 

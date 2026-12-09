@@ -27,6 +27,9 @@ PostNL’s official extension for WooCommerce on WordPress. Manage your national
 
 ## Changelog
 
+### 5.9.15
+* Tweak: The API key banner now shows until a new API key passes the key check, with updated copy from PostNL, also in Dutch for Dutch (Belgium) admins. Remind me later hides it for 24 hours and the dismiss button is gone. It no longer shows on HPOS order edit pages.
+
 ### 5.9.14
 * Fix: Belgian stores now get delivery options in the Delivery tab.
 * Fix: Local pickup orders no longer get PostNL delivery options, a PostNL product, a label or the Label & Tracking box.

@@ -2,11 +2,9 @@
 /**
  * Class Admin\Api_Key_Banner file.
  *
- * Renders the admin banner that asks merchants to enter the new PostNL API
- * key ahead of the upcoming API migration. The banner is shown on the PostNL
- * settings screen and on the WooCommerce orders list. Two dismissal modes
- * are supported: "remind me later" (cleared on the next login) and a
- * permanent dismiss stored per user.
+ * Renders the admin banner that asks merchants to request and enter a new
+ * PostNL API key. The banner stays until the NewKey state is "Yes" and has no
+ * dismiss button; "Remind me later" hides it for 24 hours for that user.
  *
  * @package PostNLWooCommerce\Admin
  */
@@ -24,17 +22,27 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class Api_Key_Banner {
 
-	const META_DISMISSED     = 'postnl_new_api_key_banner_dismissed';
-	const META_REMIND_LATER  = 'postnl_new_api_key_banner_remind_later';
-	const NONCE_ACTION       = 'postnl_new_api_key_banner';
-	const AJAX_ACTION        = 'postnl_dismiss_new_api_key_banner';
+	const USER_OPTION_REMIND_LATER = 'postnl_api_key_banner_remind_later_at';
+	const NONCE_ACTION             = 'postnl_api_key_banner';
+	const AJAX_ACTION              = 'postnl_api_key_banner_remind_later';
+
+	const BANNER_REQUEST_KEY    = 'request_key';
+	const BANNER_SAME_KEY       = 'same_key';
+	const BANNER_FINAL_REMINDER = 'final_reminder';
 
 	/**
-	 * Memoized result of is_target_screen() for the current request.
+	 * Memoized result of get_visible_banner() for the current request.
 	 *
-	 * @var bool|null
+	 * @var string|null
 	 */
-	protected $is_target_screen = null;
+	protected $visible_banner = null;
+
+	/**
+	 * The plugin's Dutch (Netherlands) translation file, read when a Dutch (Belgium) admin sees the banner.
+	 *
+	 * @var \WP_Translation_File|false|null
+	 */
+	protected $dutch_translations = null;
 
 	/**
 	 * Register hooks.
@@ -42,27 +50,15 @@ class Api_Key_Banner {
 	public function __construct() {
 		add_action( 'admin_notices', array( $this, 'maybe_render' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
-		add_action( 'wp_ajax_' . self::AJAX_ACTION, array( $this, 'handle_ajax_dismiss' ) );
-		add_action( 'wp_login', array( $this, 'clear_remind_later_on_login' ), 10, 2 );
+		add_action( 'wp_ajax_' . self::AJAX_ACTION, array( $this, 'handle_ajax_remind_later' ) );
 	}
 
 	/**
-	 * Is the current screen one where the banner should appear?
+	 * Whether the current screen is the PostNL settings page or the orders list (legacy or HPOS).
+	 *
+	 * @return bool
 	 */
 	protected function is_target_screen() {
-		if ( null !== $this->is_target_screen ) {
-			return $this->is_target_screen;
-		}
-
-		$this->is_target_screen = $this->resolve_target_screen();
-
-		return $this->is_target_screen;
-	}
-
-	/**
-	 * Determine whether the current screen is one where the banner appears.
-	 */
-	protected function resolve_target_screen() {
 		if ( ! function_exists( 'get_current_screen' ) ) {
 			return false;
 		}
@@ -84,108 +80,224 @@ class Api_Key_Banner {
 		}
 
 		if ( 'woocommerce_page_wc-orders' === $screen->id ) {
-			return true;
+			$action = isset( $_GET['action'] ) ? sanitize_text_field( wp_unslash( $_GET['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+			return ! in_array( $action, array( 'edit', 'new' ), true );
 		}
 
 		return false;
 	}
 
 	/**
-	 * Should the banner be visible right now for this user?
+	 * Pick the banner for a NewKey state.
+	 *
+	 * Banner A (request a key) covers "No" and "Entered", banner B (old key in the
+	 * new field) covers "Same", and banner C (final reminder) replaces both when it
+	 * is switched on. "Yes" means a new key is in place, so no banner shows.
+	 *
+	 * @param string $new_key_state  NewKey header value: No, Same, Entered or Yes.
+	 * @param bool   $final_reminder Whether the final reminder is switched on.
+	 *
+	 * @since 5.9.15
+	 *
+	 * @return string One of the BANNER_* constants, or an empty string for no banner.
 	 */
-	protected function should_show() {
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			return false;
+	public function get_banner_for_state( $new_key_state, $final_reminder ) {
+		if ( 'Yes' === $new_key_state ) {
+			return '';
 		}
 
-		if ( ! $this->is_target_screen() ) {
-			return false;
+		if ( $final_reminder ) {
+			return self::BANNER_FINAL_REMINDER;
 		}
 
-		$settings = Settings::get_instance();
-		$new_key  = $settings->get_api_key_new();
-
-		// If a valid new key has already been entered we have what we need.
-		if ( '' !== $new_key && $settings->is_api_key_new_validated() ) {
-			return false;
+		if ( 'Same' === $new_key_state ) {
+			return self::BANNER_SAME_KEY;
 		}
 
-		$user_id = get_current_user_id();
-		if ( get_user_meta( $user_id, self::META_DISMISSED, true ) ) {
-			return false;
+		return self::BANNER_REQUEST_KEY;
+	}
+
+	/**
+	 * Whether the final reminder (banner C) replaces banners A and B.
+	 *
+	 * Off by default until the API v4 release date is known.
+	 *
+	 * @since 5.9.15
+	 *
+	 * @return bool
+	 */
+	public function is_final_reminder_enabled() {
+		/**
+		 * Filters whether the final reminder banner before the API v4 update is shown.
+		 *
+		 * @since 5.9.15
+		 *
+		 * @param bool $enabled Whether the final reminder replaces the other banners. Default false.
+		 */
+		return (bool) apply_filters( 'postnl_api_key_banner_final_reminder_enabled', false );
+	}
+
+	/**
+	 * Whether the user clicked "Remind me later" on this site less than 24 hours ago.
+	 *
+	 * A click time in the future, from a server clock that was corrected, counts as now.
+	 *
+	 * @since 5.9.15
+	 *
+	 * @param int $user_id User ID.
+	 *
+	 * @return bool
+	 */
+	public function is_reminding_later( $user_id ) {
+		$reminded_at = min( (int) get_user_option( self::USER_OPTION_REMIND_LATER, $user_id ), time() );
+
+		return time() < $reminded_at + DAY_IN_SECONDS;
+	}
+
+	/**
+	 * Hide the banner for the user on this site for the next 24 hours.
+	 *
+	 * @since 5.9.15
+	 *
+	 * @param int $user_id User ID.
+	 */
+	public function remind_later( $user_id ) {
+		update_user_option( $user_id, self::USER_OPTION_REMIND_LATER, time() );
+	}
+
+	/**
+	 * The banner to show the current user on the current screen.
+	 *
+	 * @since 5.9.15
+	 *
+	 * @return string One of the BANNER_* constants, or an empty string for no banner.
+	 */
+	protected function get_visible_banner() {
+		if ( null === $this->visible_banner ) {
+			$this->visible_banner = $this->resolve_visible_banner();
 		}
 
-		if ( get_user_meta( $user_id, self::META_REMIND_LATER, true ) ) {
-			return false;
+		return $this->visible_banner;
+	}
+
+	/**
+	 * Work out the banner for the current user, screen and NewKey state.
+	 *
+	 * @since 5.9.15
+	 *
+	 * @return string One of the BANNER_* constants, or an empty string for no banner.
+	 */
+	protected function resolve_visible_banner() {
+		if ( ! current_user_can( 'manage_woocommerce' ) || ! $this->is_target_screen() ) {
+			return '';
 		}
 
-		return true;
+		$banner = $this->get_banner_for_state(
+			Settings::get_instance()->get_new_key_header_value(),
+			$this->is_final_reminder_enabled()
+		);
+
+		if ( '' === $banner || $this->is_reminding_later( get_current_user_id() ) ) {
+			return '';
+		}
+
+		return $banner;
 	}
 
 	/**
 	 * Render the banner markup.
 	 */
 	public function maybe_render() {
-		if ( ! $this->should_show() ) {
+		$banner = $this->get_visible_banner();
+
+		if ( '' === $banner ) {
 			return;
 		}
 
-		$nonce       = wp_create_nonce( self::NONCE_ACTION );
-		$has_old_key = '' !== trim( (string) Settings::get_instance()->get_original_api_key() );
-
-		// Existing merchants (who already have a key) get the amber "warning"
-		// banner; a fresh install gets the blue "info" one, matching the mockup.
-		$notice_class = $has_old_key ? 'notice-warning' : 'notice-info';
+		add_filter( 'gettext_postnl-for-woocommerce', array( $this, 'translate_for_belgium' ), 10, 2 );
 		?>
-		<div class="notice <?php echo esc_attr( $notice_class ); ?> postnl-new-api-key-banner" data-nonce="<?php echo esc_attr( $nonce ); ?>">
-			<p><strong><?php esc_html_e( 'PostNL:', 'postnl-for-woocommerce' ); ?></strong> <?php echo wp_kses_post( $this->get_message( $has_old_key ) ); ?></p>
+		<div class="notice notice-warning postnl-new-api-key-banner" data-banner="<?php echo esc_attr( $banner ); ?>" data-nonce="<?php echo esc_attr( wp_create_nonce( self::NONCE_ACTION ) ); ?>">
+			<p><strong><?php esc_html_e( 'PostNL:', 'postnl-for-woocommerce' ); ?></strong> <?php echo esc_html( $this->get_message( $banner ) ); ?></p>
 			<p>
 				<a href="<?php echo esc_url( Settings::SELF_SERVICE_URL ); ?>" target="_blank" rel="noopener noreferrer" class="button button-primary">
-					<?php esc_html_e( 'Get your API key', 'postnl-for-woocommerce' ); ?>
+					<?php esc_html_e( 'Request API key', 'postnl-for-woocommerce' ); ?>
 				</a>
 				<button type="button" class="button button-secondary postnl-new-api-key-remind">
 					<?php esc_html_e( 'Remind me later', 'postnl-for-woocommerce' ); ?>
 				</button>
-				<button type="button" class="button button-secondary postnl-new-api-key-dismiss">
-					<?php esc_html_e( 'Dismiss', 'postnl-for-woocommerce' ); ?>
-				</button>
 			</p>
 		</div>
 		<?php
+		remove_filter( 'gettext_postnl-for-woocommerce', array( $this, 'translate_for_belgium' ), 10 );
 	}
 
 	/**
-	 * Banner body text (final copy supplied by PostNL). Existing merchants (who
-	 * already have a legacy key stored) are told an extra field was added; a fresh
-	 * install, which may still hold a pre-migration v2 key, is pointed at the "Get
-	 * your API key" button below to request a v4 key. Neither variant carries an
-	 * inline link (the button below is the single call to action).
+	 * Give Dutch (Belgium) admins the Dutch (Netherlands) banner copy, since the plugin ships no nl_BE translation.
 	 *
-	 * @param bool $has_old_key Whether a legacy key is already stored.
+	 * Hooked only while the banner renders, so the rest of the plugin keeps its 5.9.14 language.
+	 *
+	 * @since 5.9.15
+	 *
+	 * @param string $translation Translated text.
+	 * @param string $text        Source text.
+	 *
+	 * @return string
 	 */
-	protected function get_message( $has_old_key ) {
-		if ( $has_old_key ) {
-			return __(
-				'Important: In the latest update of the plug-in, an additional API key field has been added to the account configuration of the PostNL plug-in. This field must be filled in with the new API key that can be obtained via the Self Service module on the PostNL Business Portal. This API key is required to gain access to the new APIs that will be rolled out in a future update of the plug-in. It is very important that this key is entered before the relevant update is performed; otherwise, no connection can be made to the new PostNL APIs, and it will not be possible to create labels or use checkout features such as delivery days and pickup points.',
-				'postnl-for-woocommerce'
-			);
+	public function translate_for_belgium( $translation, $text ) {
+		if ( $translation !== $text || 'nl_BE' !== determine_locale() ) {
+			return $translation;
 		}
 
-		return __(
-			'Important: PostNL is migrating to the new Future-proof API v4. Don\'t you have an API key yet, or do you have an API key issued before September 14, 2026? Request a new API key below. Enter your PostNL API key in the account configuration of the PostNL plug-in. This key is required to connect to the PostNL APIs. Without it you cannot create labels or use checkout features such as delivery days and pickup points.',
-			'postnl-for-woocommerce'
-		);
+		$file  = $this->get_dutch_translations();
+		$dutch = $file ? $file->translate( $text ) : false;
+
+		return is_string( $dutch ) && '' !== $dutch ? $dutch : $translation;
 	}
 
 	/**
-	 * Enqueue the dismissal JS on screens where the banner can appear.
+	 * The plugin's Dutch (Netherlands) translation file, read once per request.
+	 *
+	 * @since 5.9.15
+	 *
+	 * @return \WP_Translation_File|false
+	 */
+	protected function get_dutch_translations() {
+		if ( null === $this->dutch_translations ) {
+			$this->dutch_translations = \WP_Translation_File::create( POSTNL_WC_PLUGIN_DIR_PATH . '/languages/postnl-for-woocommerce-nl_NL.mo' );
+		}
+
+		return $this->dutch_translations;
+	}
+
+	/**
+	 * Banner text supplied by PostNL.
+	 *
+	 * @param string $banner One of the BANNER_* constants.
+	 *
+	 * @return string
+	 */
+	protected function get_message( $banner ) {
+		if ( self::BANNER_FINAL_REMINDER === $banner ) {
+			return __( 'Please note: next week, the PostNL plug-in will receive an update that requires a new API key. You will no longer be able to use the PostNL plug-in with your old API key following this update. Don\'t worry, because after requesting a new API key, you will be able to ship with PostNL as you normally do after the update. Therefore, request a new API key quickly and easily via Mijn PostNL Zakelijk (My PostNL Business).', 'postnl-for-woocommerce' );
+		}
+
+		if ( self::BANNER_SAME_KEY === $banner ) {
+			return __( 'Our records show that you have not yet entered a new API key into your settings. It is possible that you have filled in the old API key in the new API key field. Without a new API key, you will soon no longer be able to use the PostNL plug-in in WooCommerce. You can quickly and easily request a new API key via My PostNL Business (Mijn PostNL Zakelijk).', 'postnl-for-woocommerce' );
+		}
+
+		return __( 'Our records show that you have not yet requested a new API key or entered it into your settings. Without a new API key, you will soon no longer be able to use the PostNL plug-in in WooCommerce. You can quickly and easily request a new API key via My PostNL Business (Mijn PostNL Zakelijk).', 'postnl-for-woocommerce' );
+	}
+
+	/**
+	 * Enqueue the "Remind me later" script when a banner is shown.
 	 *
 	 * @param string $hook_suffix Current admin page hook.
 	 */
 	public function enqueue_assets( $hook_suffix ) {
 		unset( $hook_suffix );
 
-		if ( ! $this->is_target_screen() ) {
+		if ( '' === $this->get_visible_banner() ) {
 			return;
 		}
 
@@ -208,43 +320,19 @@ class Api_Key_Banner {
 	}
 
 	/**
-	 * AJAX handler for both dismiss modes.
+	 * AJAX handler for "Remind me later".
+	 *
+	 * @since 5.9.15
 	 */
-	public function handle_ajax_dismiss() {
+	public function handle_ajax_remind_later() {
 		if ( ! current_user_can( 'manage_woocommerce' ) ) {
 			wp_send_json_error( array( 'message' => 'forbidden' ), 403 );
 		}
 
 		check_ajax_referer( self::NONCE_ACTION, 'nonce' );
 
-		$mode    = isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : '';
-		$user_id = get_current_user_id();
+		$this->remind_later( get_current_user_id() );
 
-		if ( 'remind' === $mode ) {
-			update_user_meta( $user_id, self::META_REMIND_LATER, time() );
-			wp_send_json_success();
-		}
-
-		if ( 'dismiss' === $mode ) {
-			update_user_meta( $user_id, self::META_DISMISSED, 1 );
-			wp_send_json_success();
-		}
-
-		wp_send_json_error( array( 'message' => 'invalid mode' ), 400 );
-	}
-
-	/**
-	 * Wipe the "remind me later" flag whenever the user logs in, so the
-	 * banner comes back the next session.
-	 *
-	 * @param string   $user_login Username.
-	 * @param \WP_User $user       Logged-in user.
-	 */
-	public function clear_remind_later_on_login( $user_login, $user ) {
-		unset( $user_login );
-
-		if ( $user instanceof \WP_User ) {
-			delete_user_meta( $user->ID, self::META_REMIND_LATER );
-		}
+		wp_send_json_success();
 	}
 }

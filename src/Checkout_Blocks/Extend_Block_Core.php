@@ -302,6 +302,36 @@ class Extend_Block_Core {
 	}
 
 	/**
+	 * Check whether the chosen shipping rate is in the cart and is not linked to PostNL.
+	 *
+	 * A chosen rate the cart's packages do not hold counts as linked, as it does
+	 * on the blocks container.
+	 *
+	 * @return bool
+	 */
+	private function is_unlinked_method_chosen(): bool {
+		$chosen    = WC()->session ? WC()->session->get( 'chosen_shipping_methods', array() ) : array();
+		$supported = $this->settings->get_supported_shipping_methods();
+		$unlinked  = false;
+
+		foreach ( WC()->shipping()->get_packages() as $i => $package ) {
+			$method_key = $chosen[ $i ] ?? '';
+
+			if ( ! isset( $package['rates'][ $method_key ] ) ) {
+				continue;
+			}
+
+			if ( in_array( $package['rates'][ $method_key ]->get_method_id(), $supported, true ) ) {
+				return false;
+			}
+
+			$unlinked = true;
+		}
+
+		return $unlinked;
+	}
+
+	/**
 	 * Saves the PostNL delivery day or dropoff points fields to the order's metadata.
 	 *
 	 * @param \WC_Order        $order Order object.
@@ -359,11 +389,18 @@ class Extend_Block_Core {
 			),
 		);
 
-		if ( ! empty( $drop_data['frontend']['dropoff_points'] ) ) {
-			$order->update_meta_data( '_postnl_order_metadata', $drop_data );
-		} elseif ( ! empty( $delivery_day_data['frontend']['delivery_day'] ) ) {
-			// Save Delivery Day Data
-			$order->update_meta_data( '_postnl_order_metadata', $delivery_day_data );
+		// Mirror the classic checkout: only persist PostNL delivery/pickup metadata
+		// when the chosen shipping method is one PostNL is linked to. The frontend
+		// clears this data when the widget hides, but a race between switching
+		// carrier and placing the order could otherwise leave stale data on a
+		// non-PostNL order. This is the reliable server-side gate.
+		if ( $this->order_has_supported_shipping_method( $order ) ) {
+			if ( ! empty( $drop_data['frontend']['dropoff_points'] ) ) {
+				$order->update_meta_data( '_postnl_order_metadata', $drop_data );
+			} elseif ( ! empty( $delivery_day_data['frontend']['delivery_day'] ) ) {
+				// Save Delivery Day Data
+				$order->update_meta_data( '_postnl_order_metadata', $delivery_day_data );
+			}
 		}
 
 		// Save letterbox type from shipping method selection.
@@ -405,6 +442,62 @@ class Extend_Block_Core {
 	}
 
 	/**
+	 * Whether the order's chosen shipping method is one PostNL is linked to.
+	 *
+	 * @param \WC_Order $order Order object.
+	 *
+	 * @return bool
+	 */
+	private function order_has_supported_shipping_method( \WC_Order $order ): bool {
+		$shipping_methods = $order->get_shipping_methods();
+		if ( empty( $shipping_methods ) ) {
+			return false;
+		}
+
+		$supported = $this->settings->get_supported_shipping_methods();
+
+		foreach ( $shipping_methods as $shipping_item ) {
+			if ( in_array( $shipping_item->get_method_id(), $supported, true ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Put the saved shipping method choice back before the lookup's session is saved.
+	 *
+	 * WooCommerce saves the whole session at the end of the request. A lookup that
+	 * loaded the session before a shipping rate save finished still holds the old
+	 * choice, and saving it would switch the shopper back to that method.
+	 *
+	 * @return void
+	 */
+	public function keep_saved_shipping_methods(): void {
+		$session = WC()->session;
+
+		if ( ! $session instanceof \WC_Session_Handler || ! $session->has_session() ) {
+			return;
+		}
+
+		$customer_id = (string) $session->get_customer_id();
+
+		wp_cache_delete( \WC_Cache_Helper::get_cache_prefix( WC_SESSION_CACHE_GROUP ) . $customer_id, WC_SESSION_CACHE_GROUP );
+		$saved = $session->get_session( $customer_id, array() );
+
+		if ( ! is_array( $saved ) ) {
+			return;
+		}
+
+		if ( isset( $saved['chosen_shipping_methods'] ) ) {
+			$session->set( 'chosen_shipping_methods', maybe_unserialize( $saved['chosen_shipping_methods'] ) );
+		} else {
+			$session->__unset( 'chosen_shipping_methods' );
+		}
+	}
+
+	/**
 	 * Handle AJAX request to set checkout post data and return updated delivery options.
 	 */
 	public function handle_set_checkout_post_data() {
@@ -420,6 +513,9 @@ class Extend_Block_Core {
 			wp_send_json_error( array( 'message' => 'No data provided.' ), 400 );
 			wp_die();
 		}
+
+		// Runs just before WooCommerce saves the session (shutdown, priority 20).
+		add_action( 'shutdown', array( $this, 'keep_saved_shipping_methods' ), 19 );
 
 		// Sanitize data
 		$sanitized_data = array_map( 'sanitize_text_field', wp_unslash( $_POST['data'] ) );
@@ -596,6 +692,22 @@ class Extend_Block_Core {
 		if ( ! $is_free_shipping && 0.0 === $raw_carrier_base_cost && $this->is_postnl_method_chosen() ) {
 			$is_free_shipping  = true;
 			$carrier_base_cost = 0.0;
+		}
+
+		// postnl_method_gate: mirror the classic checkout, which hides the widget when
+		// the chosen shipping method is not one PostNL is linked to.
+		if ( $this->is_unlinked_method_chosen() ) {
+			Utils::clear_postnl_checkout_session();
+			wp_send_json_success(
+				array(
+					'message'          => 'Chosen shipping method is not linked to PostNL.',
+					'show_container'   => false,
+					'delivery_options' => array(),
+					'dropoff_options'  => array(),
+				),
+				200
+			);
+			wp_die();
 		}
 
 		// **Letterbox is Eligible**

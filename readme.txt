@@ -81,6 +81,9 @@ Follow these instructions (https://www.postnl.nl/Images/aanvragen-api-key-stappe
 
 == Changelog ==
 
+= 5.9.15 (2026-xx-xx) =
+* Fix: PostNL delivery and pickup options showed in the blocks checkout, and were saved to the order, even when a non-PostNL shipping method was selected.
+
 = 5.9.14 (2026-12-02) =
 * Fix: Belgian stores now get delivery options in the Delivery tab.
 * Fix: Local pickup orders no longer get PostNL delivery options, a PostNL product, a label or the Label & Tracking box.

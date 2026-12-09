@@ -69,6 +69,8 @@ class SmartReturnEmailTest extends IntegrationTestCase {
 	 * @testdox The legacy path attaches the PDF and renders no inline printcode image.
 	 */
 	public function test_legacy_path_attaches_pdf(): void {
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+
 		$file = wp_tempnam( 'postnl-printcode' );
 		file_put_contents( $file, '%PDF-1.4 test' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Test fixture file.
 

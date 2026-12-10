@@ -125,7 +125,15 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 		wc_clear_notices();
 		add_filter( 'pre_http_request', array( $this, 'fake_postnl_api' ), 10, 3 );
 
-		$this->http = new Lookup_Http_Client();
+		// Every lookup fails, as PostNL answers an unchecked request, unless a test sets options.
+		$this->http          = new Lookup_Http_Client();
+		$this->http->failure = Lookup_Http_Client::problem( 400, 'Faked by the test' );
+
+		// The V4 timeframe lookup sends nothing when no drop-off day is enabled.
+		foreach ( array( 'mon', 'tue', 'wed', 'thu', 'fri' ) as $day ) {
+			$settings->settings[ 'dropoff_day_' . $day ] = 'yes';
+		}
+
 		$this->fake_v4_transport( $this->http );
 	}
 
@@ -579,7 +587,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * A V4 timeframe response with one daytime delivery option two days ahead.
+	 * A V4 timeframe response with one daytime delivery option next Tuesday, after a Monday handover.
 	 *
 	 * @return string
 	 */
@@ -588,7 +596,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 			array(
 				'deliveryDates' => array(
 					array(
-						'deliveryDate' => gmdate( 'd-m-Y', strtotime( '+2 days' ) ),
+						'deliveryDate' => gmdate( 'd-m-Y', strtotime( 'next tuesday' ) ),
 						'services'     => array(
 							array(
 								'service'      => 'daytime',
@@ -658,6 +666,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 	public function test_blocks_next_lookup_rechecks_an_address_kept_through_a_local_pickup_order(): void {
 		Settings::get_instance()->settings['validate_nl_address'] = 'yes';
 		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+		$this->http->failure        = null;
 		$this->http->timeframe_body = $this->one_delivery_date();
 
 		try {
@@ -689,6 +698,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 	public function test_blocks_lookup_after_switch_back_marks_an_address_cleared_on_local_pickup_again(): void {
 		Settings::get_instance()->settings['validate_nl_address'] = 'yes';
 		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+		$this->http->failure        = null;
 		$this->http->timeframe_body = $this->one_delivery_date();
 
 		try {

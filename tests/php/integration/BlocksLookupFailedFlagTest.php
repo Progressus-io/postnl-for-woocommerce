@@ -90,6 +90,11 @@ class BlocksLookupFailedFlagTest extends IntegrationTestCase {
 		$settings->settings['cut_off_time'] = '18:00';
 		$settings->settings['transit_time'] = '1';
 
+		// The V4 timeframe lookup sends nothing when no drop-off day is enabled.
+		foreach ( array( 'mon', 'tue', 'wed', 'thu', 'fri' ) as $day ) {
+			$settings->settings[ 'dropoff_day_' . $day ] = 'yes';
+		}
+
 		$this->orig_post = $_POST;
 
 		add_filter( 'wp_doing_ajax', '__return_true' );

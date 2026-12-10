@@ -169,7 +169,7 @@ class OrderLabelBarcodeRoutingTest extends IntegrationTestCase {
 	 */
 	public function test_label_without_a_validated_key_requests_nothing(): void {
 		$barcodes = new Counting_Barcode_Service();
-		$label    = new Recording_V4_Label_Service();
+		$label    = new Recording_V4_Label_Service( array() );
 		$handler  = $this->make_handler( $barcodes, $label, false );
 
 		try {

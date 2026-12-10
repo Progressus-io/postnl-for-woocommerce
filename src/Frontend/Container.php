@@ -544,6 +544,12 @@ class Container {
 				$this->validated_address( $post_data );
 			}
 
+			// The delivery options come from V4, which needs a validated API key.
+			if ( ! $this->settings->is_api_key_new_validated() ) {
+				Utils::clear_postnl_checkout_session();
+				return;
+			}
+
 			// Display PostNL Delivery day & Pickup points.
 			$this->display_fields( $post_data );
 

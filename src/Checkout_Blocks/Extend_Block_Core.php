@@ -460,6 +460,21 @@ class Extend_Block_Core {
 			wp_die();
 		}
 
+		// The delivery options come from V4, which needs a validated API key.
+		if ( ! $this->settings->is_api_key_new_validated() ) {
+			Utils::clear_postnl_checkout_session();
+			wp_send_json_success(
+				array(
+					'message'          => 'No delivery options without a validated PostNL API key.',
+					'show_container'   => false,
+					'delivery_options' => array(),
+					'dropoff_options'  => array(),
+				),
+				200
+			);
+			wp_die();
+		}
+
 		// If not NL, clear session and return
 		if ( ! in_array( $shipping_country, array( 'NL', 'BE' ), true ) ) {
 			Utils::clear_postnl_checkout_session();

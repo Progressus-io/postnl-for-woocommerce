@@ -202,6 +202,29 @@ class V4LabelRequestTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox An option combination with no V4 product stops with an error on the order and sends nothing.
+	 */
+	public function test_option_combination_without_a_v4_product_is_refused(): void {
+		$http    = new Failing_Http_Client();
+		$service = new V4_Label_Service(
+			new Spy_Label_Client_Factory( new Client_Factory_Settings(), $http ),
+			'v4-integration-key',
+			new NullLogger()
+		);
+		$caught  = null;
+
+		try {
+			$service->create( $this->make_post_data( 'NL', array( 'insured_shipping' => 'yes' ), array(), array() ) );
+		} catch ( \Exception $exception ) {
+			$caught = $exception;
+		}
+
+		$this->assertNotNull( $caught, 'create() must refuse the label.' );
+		$this->assertStringContainsString( 'PostNL has no product for a shipment from NL to NL with these options: insured shipping.', $caught->getMessage() );
+		$this->assertNull( $http->last_request, 'Nothing may be sent to PostNL.' );
+	}
+
+	/**
 	 * Run create() for a new order and return the decoded request body.
 	 *
 	 * The fake transport answers 401, so create() throws after sending. A null

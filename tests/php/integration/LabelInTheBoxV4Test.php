@@ -5,8 +5,8 @@
  * PostNL dropped the label in the box return for NL and BE stores on V4 (ClickUp
  * 868jpv52c). A BE store has no return setting, which legacy reads as asking for a
  * return label on every BE>BE and BE>NL shipment, and V4 Eligibility rejects any
- * shipment with a return. So with labels on V4 no in-box return is requested and
- * those shipments are labelled on V4. Without V4 the legacy behaviour is unchanged.
+ * shipment with a return. So no in-box return is requested and those shipments are
+ * labelled on V4.
  *
  * @package PostNLWooCommerce\Tests\Integration
  */
@@ -27,7 +27,6 @@ use Postnl\Sdk\Service\ShipmentDelivery\Response\ShipmentDeliveryResponseItemsCo
 use PostNLWooCommerce\Order\Base as Order_Base;
 use PostNLWooCommerce\Order\Bulk;
 use PostNLWooCommerce\Rest_API\Contracts\Barcode_Service_Interface;
-use PostNLWooCommerce\Rest_API\Contracts\Label_Service_Interface;
 use PostNLWooCommerce\Rest_API\Legacy\Shipping\Item_Info as Shipping_Item_Info;
 use PostNLWooCommerce\Rest_API\SDK\Client_Factory;
 use PostNLWooCommerce\Rest_API\Service_Factory;
@@ -38,7 +37,7 @@ use PostNLWooCommerce\Tests\IntegrationTestCase;
 use Psr\Log\NullLogger;
 
 /**
- * Covers the label save, the meta box and the settings screen with labels on V4 and on legacy.
+ * Covers the label save, the meta box and the settings screen.
  */
 class LabelInTheBoxV4Test extends IntegrationTestCase {
 
@@ -78,8 +77,6 @@ class LabelInTheBoxV4Test extends IntegrationTestCase {
 	 * Restore the store options and settings, and remove the fixtures.
 	 */
 	protected function tearDown(): void {
-		remove_all_filters( 'postnl_sdk_enable_label' );
-
 		foreach ( $this->orig_options as $option => $value ) {
 			if ( false === $value ) {
 				delete_option( $option );
@@ -97,8 +94,6 @@ class LabelInTheBoxV4Test extends IntegrationTestCase {
 		parent::tearDown();
 	}
 
-	// ── V4 on ────────────────────────────────────────────────────────────────
-
 	/**
 	 * With labels on V4 a BE store's BE>BE and BE>NL label goes to V4 without a return barcode.
 	 *
@@ -111,11 +106,10 @@ class LabelInTheBoxV4Test extends IntegrationTestCase {
 	 */
 	public function test_be_store_labels_on_v4_without_a_return( string $destination ): void {
 		$this->use_store( 'BE' );
-		add_filter( 'postnl_sdk_enable_label', '__return_true' );
 
 		$barcodes = new In_Box_Counting_Barcode_Service();
 		$label    = new In_Box_Recording_V4_Label_Service();
-		$handler  = $this->make_handler( true, $barcodes, $label );
+		$handler  = $this->make_handler( $barcodes, $label );
 
 		$handler->save_meta_value( $this->make_order( $destination ), array() );
 
@@ -136,11 +130,10 @@ class LabelInTheBoxV4Test extends IntegrationTestCase {
 	 */
 	public function test_nl_store_with_in_box_labels_on_v4_without_a_return( string $destination ): void {
 		$this->use_store( 'NL', 'in_box' );
-		add_filter( 'postnl_sdk_enable_label', '__return_true' );
 
 		$barcodes = new In_Box_Counting_Barcode_Service();
 		$label    = new In_Box_Recording_V4_Label_Service();
-		$handler  = $this->make_handler( true, $barcodes, $label );
+		$handler  = $this->make_handler( $barcodes, $label );
 
 		$handler->save_meta_value(
 			$this->make_order( $destination ),
@@ -160,9 +153,8 @@ class LabelInTheBoxV4Test extends IntegrationTestCase {
 	 */
 	public function test_meta_box_has_no_create_return_label_on_v4(): void {
 		$this->use_store( 'NL', 'in_box' );
-		add_filter( 'postnl_sdk_enable_label', '__return_true' );
 
-		$handler = $this->make_handler( true, new In_Box_Counting_Barcode_Service() );
+		$handler = $this->make_handler( new In_Box_Counting_Barcode_Service() );
 
 		$this->assertNotContains( 'postnl_create_return_label', $this->field_ids( $handler, 'display' ) );
 		$this->assertNotContains( 'postnl_create_return_label', $this->field_ids( $handler, 'save' ) );
@@ -175,9 +167,8 @@ class LabelInTheBoxV4Test extends IntegrationTestCase {
 	 */
 	public function test_bulk_modal_has_no_create_return_label_on_v4(): void {
 		$this->use_store( 'NL', 'in_box' );
-		add_filter( 'postnl_sdk_enable_label', '__return_true' );
 
-		$this->assertNotContains( 'postnl_create_return_label', $this->bulk_field_ids( true ) );
+		$this->assertNotContains( 'postnl_create_return_label', $this->bulk_field_ids() );
 	}
 
 	/**
@@ -216,9 +207,8 @@ class LabelInTheBoxV4Test extends IntegrationTestCase {
 	 */
 	public function test_settings_hide_label_in_the_box_on_v4(): void {
 		$this->use_store( 'NL', 'in_box' );
-		add_filter( 'postnl_sdk_enable_label', '__return_true' );
 
-		$fields = $this->make_shipping_method( true )->get_form_fields();
+		$fields = $this->make_shipping_method()->get_form_fields();
 
 		$this->assertArrayNotHasKey( 'return_shipment_and_labels', $fields );
 		$this->assertSame(
@@ -229,36 +219,22 @@ class LabelInTheBoxV4Test extends IntegrationTestCase {
 	}
 
 	/**
-	 * With labels on V4 a BE store's settings say Label in the box is not available, without pointing to Smart Return.
+	 * A BE store's settings say Label in the box is not available and point to Smart Return.
 	 *
-	 * Smart Return does not work for BE stores, so the BE note must not suggest it.
+	 * Smart Returns run on V4 for BE consumers, returning to the store's home address.
 	 *
-	 * @testdox With labels on V4 a BE store's settings say Label in the box is not available, without pointing to Smart Return.
+	 * @testdox A BE store's settings say Label in the box is not available and point to Smart Return.
 	 */
 	public function test_settings_note_for_be_store_on_v4(): void {
 		$this->use_store( 'BE' );
-		add_filter( 'postnl_sdk_enable_label', '__return_true' );
 
-		$fields = $this->make_shipping_method( true )->get_form_fields();
+		$fields = $this->make_shipping_method()->get_form_fields();
 
 		$this->assertSame(
-			'Label in the box is not available with the new PostNL APIs.',
+			'Label in the box is not available with the new PostNL APIs. You can offer returns with Smart Return. Returns are sent to your return address below.',
 			$fields['return_settings_title']['description'] ?? ''
 		);
-	}
-
-	/**
-	 * Without V4 a BE store's settings show no label in the box note.
-	 *
-	 * @testdox Without V4 a BE store's settings show no label in the box note.
-	 */
-	public function test_no_settings_note_for_be_store_without_v4(): void {
-		$this->use_store( 'BE' );
-
-		$fields = $this->make_shipping_method( false )->get_form_fields();
-
-		$this->assertArrayHasKey( 'return_settings_title', $fields );
-		$this->assertArrayNotHasKey( 'description', $fields['return_settings_title'] );
+		$this->assertArrayNotHasKey( 'return_address_or_reply_no', $fields, 'A BE store returns to its home address only.' );
 	}
 
 	/**
@@ -269,84 +245,14 @@ class LabelInTheBoxV4Test extends IntegrationTestCase {
 	public function test_saving_settings_on_v4_keeps_the_stored_choice(): void {
 		$this->use_store( 'NL', 'in_box' );
 		update_option( 'woocommerce_postnl_settings', Settings::get_instance()->settings );
-		add_filter( 'postnl_sdk_enable_label', '__return_true' );
 
-		$method = $this->make_shipping_method( true );
+		$method = $this->make_shipping_method();
 		$method->set_post_data( array() );
 		$method->save_form();
 
 		$stored = get_option( 'woocommerce_postnl_settings' );
 
 		$this->assertSame( 'in_box', $stored['return_shipment_and_labels'] ?? null );
-	}
-
-	// ── V4 off: legacy unchanged ─────────────────────────────────────────────
-
-	/**
-	 * Without V4 a BE store still requests a return barcode on BE>BE and BE>NL labels.
-	 *
-	 * @testdox Without V4 a BE store still requests a return barcode on BE>BE and BE>NL labels.
-	 *
-	 * @testWith ["BE"]
-	 *           ["NL"]
-	 *
-	 * @param string $destination Shipping country.
-	 */
-	public function test_legacy_be_store_still_requests_a_return( string $destination ): void {
-		$this->use_store( 'BE' );
-
-		$barcodes = new In_Box_Counting_Barcode_Service();
-		$legacy   = new In_Box_Recording_Legacy_Label_Service();
-		$handler  = $this->make_handler( false, $barcodes, null, $legacy );
-
-		$handler->save_meta_value( $this->make_order( $destination ), array() );
-
-		$this->assertSame( 2, $barcodes->calls, 'One label barcode and one return barcode.' );
-		$this->assertSame( '3SINBOX2', $legacy->post_data['return_barcode'] );
-		$this->assertTrue( $legacy->post_data['label_in_the_box'] );
-	}
-
-	/**
-	 * Without V4 an NL store set to Label in the box still gets the in-box return.
-	 *
-	 * @testdox Without V4 an NL store set to Label in the box still gets the in-box return.
-	 */
-	public function test_legacy_nl_store_with_in_box_still_gets_the_return(): void {
-		$this->use_store( 'NL', 'in_box' );
-
-		$barcodes = new In_Box_Counting_Barcode_Service();
-		$legacy   = new In_Box_Recording_Legacy_Label_Service();
-		$handler  = $this->make_handler( false, $barcodes, null, $legacy );
-
-		$handler->save_meta_value( $this->make_order( 'NL' ), array( 'postnl_create_return_label' => 'yes' ) );
-
-		$this->assertSame( 2, $barcodes->calls, 'One label barcode and one return barcode.' );
-		$this->assertSame( '3SINBOX2', $legacy->post_data['return_barcode'] );
-		$this->assertSame(
-			array(
-				array(
-					'characteristic' => '152',
-					'option'         => '028',
-				),
-			),
-			$this->return_options( $legacy->post_data )
-		);
-	}
-
-	/**
-	 * Without V4 the meta box and settings still offer Label in the box.
-	 *
-	 * @testdox Without V4 the meta box and settings still offer Label in the box.
-	 */
-	public function test_legacy_still_offers_label_in_the_box(): void {
-		$this->use_store( 'NL', 'in_box' );
-
-		$handler = $this->make_handler( false, new In_Box_Counting_Barcode_Service() );
-
-		$this->assertContains( 'postnl_create_return_label', $this->field_ids( $handler, 'display' ) );
-		$this->assertContains( 'postnl_create_return_label', $this->field_ids( $handler, 'save' ) );
-		$this->assertContains( 'postnl_create_return_label', $this->bulk_field_ids( false ) );
-		$this->assertArrayHasKey( 'return_shipment_and_labels', $this->make_shipping_method( false )->get_form_fields() );
 	}
 
 	// ── Helpers ──────────────────────────────────────────────────────────────
@@ -393,34 +299,27 @@ class LabelInTheBoxV4Test extends IntegrationTestCase {
 	}
 
 	/**
-	 * A service factory that sees a validated V4 key, or none.
+	 * A service factory that sees a validated V4 key.
 	 *
-	 * @param bool $with_key Whether the factory sees a V4 key.
 	 * @return Service_Factory
 	 */
-	private function make_factory( bool $with_key ): Service_Factory {
-		return new Service_Factory( $with_key ? new In_Box_Key_Settings() : null );
+	private function make_factory(): Service_Factory {
+		return new Service_Factory( new In_Box_Key_Settings() );
 	}
 
 	/**
 	 * An Order\Base whose service factory serves the given test doubles.
 	 *
-	 * @param bool                            $with_key Whether the factory sees a V4 key.
 	 * @param In_Box_Counting_Barcode_Service $barcodes Legacy barcode service.
 	 * @param V4_Label_Service|null           $v4_label V4 label service, injected when given.
-	 * @param Label_Service_Interface|null    $legacy   Legacy label service, when given.
 	 * @return Order_Base
 	 */
-	private function make_handler( bool $with_key, In_Box_Counting_Barcode_Service $barcodes, ?V4_Label_Service $v4_label = null, ?Label_Service_Interface $legacy = null ): Order_Base {
-		$factory = $this->make_factory( $with_key );
+	private function make_handler( In_Box_Counting_Barcode_Service $barcodes, ?V4_Label_Service $v4_label = null ): Order_Base {
+		$factory = $this->make_factory();
 		$factory->set_legacy_service( 'barcode', $barcodes );
 
 		if ( null !== $v4_label ) {
 			$factory->inject_v4_service( 'label', $v4_label );
-		}
-
-		if ( null !== $legacy ) {
-			$factory->set_legacy_service( 'label', $legacy );
 		}
 
 		return new class( $factory ) extends Order_Base {
@@ -461,39 +360,12 @@ class LabelInTheBoxV4Test extends IntegrationTestCase {
 	}
 
 	/**
-	 * A PostNL shipping method whose factory sees a validated V4 key, or none.
+	 * A PostNL shipping method whose form can be saved without the API key validation.
 	 *
-	 * @param bool $with_key Whether the factory sees a V4 key.
 	 * @return PostNL
 	 */
-	private function make_shipping_method( bool $with_key ): PostNL {
-		return new class( $with_key ) extends PostNL {
-			/**
-			 * Whether the factory sees a V4 key. Static because the parent constructor builds the form first.
-			 *
-			 * @var bool
-			 */
-			public static $with_key = false;
-
-			/**
-			 * Record the key choice before the parent builds the form.
-			 *
-			 * @param bool $with_key Whether the factory sees a V4 key.
-			 */
-			public function __construct( bool $with_key ) {
-				self::$with_key = $with_key;
-				parent::__construct();
-			}
-
-			/**
-			 * Serve a factory with or without a V4 key.
-			 *
-			 * @return Service_Factory
-			 */
-			protected function service_factory(): Service_Factory {
-				return new Service_Factory( self::$with_key ? new In_Box_Key_Settings() : null );
-			}
-
+	private function make_shipping_method(): PostNL {
+		return new class() extends PostNL {
 			/**
 			 * Run the plain WC_Settings_API save, without the API key validation.
 			 *
@@ -525,13 +397,12 @@ class LabelInTheBoxV4Test extends IntegrationTestCase {
 	}
 
 	/**
-	 * IDs of the fields in the bulk Create label modal, with a factory that sees a V4 key or none.
+	 * IDs of the fields in the bulk Create label modal.
 	 *
-	 * @param bool $with_key Whether the factory sees a V4 key.
 	 * @return string[]
 	 */
-	private function bulk_field_ids( bool $with_key ): array {
-		$bulk = new class( $this->make_factory( $with_key ) ) extends Bulk {
+	private function bulk_field_ids(): array {
+		$bulk = new class( $this->make_factory() ) extends Bulk {
 			/**
 			 * Factory deciding whether labels run on V4.
 			 *
@@ -840,36 +711,6 @@ class In_Box_Recording_V4_Label_Service extends V4_Label_Service {
 	 */
 	protected function create_label_pipeline( $post_data ) {
 		$this->fell_back = true;
-
-		return array(
-			'label' => array(
-				'type'    => 'label',
-				'barcode' => $post_data['main_barcode'],
-			),
-		);
-	}
-}
-
-/**
- * Legacy label service that records the post data instead of calling PostNL.
- */
-class In_Box_Recording_Legacy_Label_Service implements Label_Service_Interface {
-
-	/**
-	 * Post data create() received.
-	 *
-	 * @var array
-	 */
-	public array $post_data = array();
-
-	/**
-	 * Record the post data and answer with one label.
-	 *
-	 * @param array $post_data Label post data.
-	 * @return array
-	 */
-	public function create( array $post_data ): array {
-		$this->post_data = $post_data;
 
 		return array(
 			'label' => array(

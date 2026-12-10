@@ -311,40 +311,85 @@ class FilterCarryForwardTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * @testdox A postnl_shipment_addresses callback that changes the country makes create() fall back to the legacy path.
+	 * @testdox A postnl_shipment_addresses callback that moves the order to another shipping zone stops create() with an error.
 	 *
 	 * Eligibility (product code, shipping zone) is decided on the unfiltered address.
-	 * A filter that then rewrites the destination country would otherwise ship the
-	 * domestic product code to a foreign address, so create() must detect the change
-	 * after the overlay and hand the order to the legacy pipeline instead of sending a
-	 * V4 request.
+	 * A filter that then moves the destination to another zone would otherwise ship
+	 * the domestic product code to a foreign address, so create() refuses the label
+	 * before sending a V4 request.
 	 */
-	public function test_country_change_in_filter_falls_back_to_legacy(): void {
-		$to_germany = function ( $addresses ) {
+	public function test_country_change_to_another_zone_is_refused(): void {
+		$http    = new Failing_Http_Client();
+		$factory = new Spy_Label_Client_Factory( new Client_Factory_Settings(), $http );
+		$service = new Testable_Label_Service( $factory, 'v4-integration-key', new NullLogger() );
+		$filter  = $this->rewrite_country( 'DE' );
+		$caught  = null;
+
+		add_filter( 'postnl_shipment_addresses', $filter, 10 );
+
+		try {
+			$service->create( $this->make_post_data() );
+		} catch ( \Exception $exception ) {
+			$caught = $exception;
+		} finally {
+			remove_filter( 'postnl_shipment_addresses', $filter, 10 );
+		}
+
+		$this->assertNotNull( $caught, 'create() must refuse the label.' );
+		$this->assertStringContainsString( 'from NL to DE, which needs a different PostNL product', $caught->getMessage() );
+		$this->assertSame( 0, $service->pipeline_calls, 'The order must not be handed to the legacy pipeline.' );
+		$this->assertNull( $http->last_request, 'No V4 request may be sent once the filter has moved the order to another zone.' );
+	}
+
+	/**
+	 * @testdox A postnl_shipment_addresses callback that changes the country within the same zone is labelled on V4 at the new address.
+	 */
+	public function test_country_change_within_the_zone_is_labelled_on_v4(): void {
+		$http    = new Failing_Http_Client();
+		$factory = new Spy_Label_Client_Factory( new Client_Factory_Settings(), $http );
+		$service = new Testable_Label_Service( $factory, 'v4-integration-key', new NullLogger() );
+		$filter  = $this->rewrite_country( 'FR' );
+
+		add_filter( 'postnl_shipment_addresses', $filter, 10 );
+
+		try {
+			$body = $this->run_create(
+				$service,
+				$http,
+				$this->make_post_data(
+					'DE',
+					array(
+						'eu_parcel'       => 'yes',
+						'track_and_trace' => 'yes',
+					)
+				)
+			);
+		} finally {
+			remove_filter( 'postnl_shipment_addresses', $filter, 10 );
+		}
+
+		$payload = json_decode( $body, true );
+
+		$this->assertSame( 'FR', $payload['receiver']['address']['countryIso'] ?? null );
+		$this->assertSame( 0, $service->pipeline_calls );
+	}
+
+	/**
+	 * A postnl_shipment_addresses callback that sets the recipient's country.
+	 *
+	 * @param string $country Country code to set.
+	 * @return callable
+	 */
+	private function rewrite_country( string $country ): callable {
+		return static function ( $addresses ) use ( $country ) {
 			foreach ( $addresses as $index => $address ) {
 				if ( '01' === ( $address['AddressType'] ?? '' ) ) {
-					$addresses[ $index ]['Countrycode'] = 'DE';
+					$addresses[ $index ]['Countrycode'] = $country;
 				}
 			}
 
 			return $addresses;
 		};
-
-		$http    = new Failing_Http_Client();
-		$factory = new Spy_Label_Client_Factory( new Client_Factory_Settings(), $http );
-		$service = new Testable_Label_Service( $factory, 'v4-integration-key', new NullLogger() );
-
-		add_filter( 'postnl_shipment_addresses', $to_germany, 10 );
-
-		try {
-			$result = $service->create( $this->make_post_data() );
-		} finally {
-			remove_filter( 'postnl_shipment_addresses', $to_germany, 10 );
-		}
-
-		$this->assertSame( 1, $service->pipeline_calls, 'A country-changing filter must route the order to the legacy pipeline.' );
-		$this->assertSame( array( 'legacy-pipeline' => true ), $result, 'create() must return the legacy pipeline result on fallback.' );
-		$this->assertNull( $http->last_request, 'No V4 request may be sent once the filter has changed the destination country.' );
 	}
 
 	/**
@@ -411,12 +456,14 @@ class FilterCarryForwardTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Build a domestic NL order with one physical product and the post-data shape
+	 * Build an order (domestic NL by default) with one physical product and the post-data shape
 	 * Order\Base::save_meta_value() hands to the label service.
 	 *
+	 * @param string $country Shipping country.
+	 * @param array  $backend Backend option flags ('yes' strings).
 	 * @return array
 	 */
-	private function make_post_data(): array {
+	private function make_post_data( string $country = 'NL', array $backend = array() ): array {
 		$product = new \WC_Product_Simple();
 		$product->set_name( 'Widget' );
 		$product->set_regular_price( '10' );
@@ -433,7 +480,7 @@ class FilterCarryForwardTest extends IntegrationTestCase {
 		$order->set_shipping_address_1( 'Main Street' );
 		$order->set_shipping_city( 'Amsterdam' );
 		$order->set_shipping_postcode( '1234AB' );
-		$order->set_shipping_country( 'NL' );
+		$order->set_shipping_country( $country );
 		$order->update_meta_data( '_shipping_house_number', '9' );
 		$order->add_product( $product, 1 );
 		$order->save();
@@ -442,7 +489,7 @@ class FilterCarryForwardTest extends IntegrationTestCase {
 		return array(
 			'order'                   => $order,
 			'saved_data'              => array(
-				'backend'  => array( 'delivery_type' => 'Standard' ),
+				'backend'  => array( 'delivery_type' => 'Standard' ) + $backend,
 				'frontend' => array(),
 			),
 			'main_barcode'            => '3SDEVC0000001',
@@ -455,9 +502,9 @@ class FilterCarryForwardTest extends IntegrationTestCase {
 }
 
 /**
- * Label service that records the legacy fallback instead of running the
- * WooCommerce-bound pipeline, so the country-change fallback can be asserted
- * without a live barcode/label call.
+ * Label service that counts legacy pipeline runs instead of running the
+ * WooCommerce-bound pipeline, so a test can assert an order never reaches it
+ * without a live barcode or label call.
  */
 class Testable_Label_Service extends V4_Label_Service {
 

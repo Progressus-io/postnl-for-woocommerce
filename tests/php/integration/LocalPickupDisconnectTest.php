@@ -21,6 +21,8 @@ use PostNLWooCommerce\Order\Single;
 use PostNLWooCommerce\Product\Single as Product_Single;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
+use PostNLWooCommerce\Tests\Support\Fake_V4_Transport;
+use PostNLWooCommerce\Tests\Support\Lookup_Http_Client;
 use PostNLWooCommerce\Tests\Support\Validated_Api_Key;
 use PostNLWooCommerce\Utils;
 
@@ -29,6 +31,7 @@ use PostNLWooCommerce\Utils;
  */
 class LocalPickupDisconnectTest extends IntegrationTestCase {
 
+	use Fake_V4_Transport;
 	use Validated_Api_Key;
 
 	/**
@@ -51,6 +54,13 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 	 * @var int[]
 	 */
 	private $post_ids = array();
+
+	/**
+	 * Fake V4 transport answering the delivery options lookups.
+	 *
+	 * @var Lookup_Http_Client
+	 */
+	private $http;
 
 	/**
 	 * Number of HTTP requests sent to the PostNL API during the test.
@@ -92,6 +102,8 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 		$this->orig_settings = $settings->settings;
 
 		$this->set_validated_api_key( 'test-key' );
+		$settings->settings['customer_code']              = 'DEVC';
+		$settings->settings['customer_num']               = '11223344';
 		$settings->settings['environment_mode']           = 'sandbox';
 		$settings->settings['cut_off_time']               = '18:00';
 		$settings->settings['enable_delivery_days']       = 'yes';
@@ -112,6 +124,9 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 
 		wc_clear_notices();
 		add_filter( 'pre_http_request', array( $this, 'fake_postnl_api' ), 10, 3 );
+
+		$this->http = new Lookup_Http_Client();
+		$this->fake_v4_transport( $this->http );
 	}
 
 	/**
@@ -119,6 +134,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 	 */
 	protected function tearDown(): void {
 		remove_filter( 'pre_http_request', array( $this, 'fake_postnl_api' ), 10 );
+		$this->restore_v4_transport();
 		remove_filter( 'wp_doing_ajax', '__return_true' );
 		remove_filter( 'wp_die_ajax_handler', array( $this, 'ajax_die_handler' ) );
 		unset( $_REQUEST['post_data'], $_POST['nonce'], $_POST['data'] );
@@ -315,6 +331,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 		$html = ob_get_clean();
 
 		$this->assertSame( 0, $this->api_calls );
+		$this->assertSame( array(), $this->http->paths );
 		$this->assertSame( '', trim( $html ) );
 	}
 
@@ -346,6 +363,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 		}
 
 		$this->assertSame( 0, $this->api_calls );
+		$this->assertSame( array(), $this->http->paths );
 		$this->assertTrue( $response['success'] );
 		$this->assertFalse( $response['data']['show_container'] );
 	}
@@ -561,44 +579,29 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Answer every PostNL API request except the postcode check with one delivery option.
+	 * A V4 timeframe response with one daytime delivery option two days ahead.
 	 *
-	 * @param false|array $preempt Short-circuit value.
-	 * @param array       $args    Request arguments.
-	 * @param string      $url     Request URL.
-	 *
-	 * @return false|array
+	 * @return string
 	 */
-	public function fake_delivery_options( $preempt, $args, $url ) {
-		if ( false === strpos( $url, 'postnl.nl' ) || false !== strpos( $url, 'postalcodecheck' ) ) {
-			return $preempt;
-		}
-
-		return array(
-			'headers'  => array(),
-			'body'     => wp_json_encode(
-				array(
-					'DeliveryOptions' => array(
-						array(
-							'DeliveryDate' => gmdate( 'd-m-Y', strtotime( '+2 days' ) ),
-							'Timeframe'    => array(
-								array(
-									'From'    => '08:30:00',
-									'To'      => '12:00:00',
-									'Options' => array( 'Daytime' ),
+	private function one_delivery_date(): string {
+		return (string) wp_json_encode(
+			array(
+				'deliveryDates' => array(
+					array(
+						'deliveryDate' => gmdate( 'd-m-Y', strtotime( '+2 days' ) ),
+						'services'     => array(
+							array(
+								'service'      => 'daytime',
+								'availability' => true,
+								'timeFrame'    => array(
+									'from'  => '08:30:00',
+									'until' => '12:00:00',
 								),
 							),
 						),
 					),
-					'PickupOptions'   => array(),
-				)
-			),
-			'response' => array(
-				'code'    => 200,
-				'message' => 'OK',
-			),
-			'cookies'  => array(),
-			'filename' => null,
+				),
+			)
 		);
 	}
 
@@ -655,7 +658,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 	public function test_blocks_next_lookup_rechecks_an_address_kept_through_a_local_pickup_order(): void {
 		Settings::get_instance()->settings['validate_nl_address'] = 'yes';
 		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
-		add_filter( 'pre_http_request', array( $this, 'fake_delivery_options' ), 20, 3 );
+		$this->http->timeframe_body = $this->one_delivery_date();
 
 		try {
 			$this->run_blocks_lookup( '999' );
@@ -676,7 +679,6 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 			$this->assertFalse( $this->store_api_reports_invalid_address(), 'The PostNL order with the accepted address must go through.' );
 		} finally {
 			remove_filter( 'pre_http_request', array( $this, 'fake_accepted_postcode' ), 30 );
-			remove_filter( 'pre_http_request', array( $this, 'fake_delivery_options' ), 20 );
 			Utils::clear_postnl_checkout_session();
 		}
 	}
@@ -687,7 +689,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 	public function test_blocks_lookup_after_switch_back_marks_an_address_cleared_on_local_pickup_again(): void {
 		Settings::get_instance()->settings['validate_nl_address'] = 'yes';
 		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
-		add_filter( 'pre_http_request', array( $this, 'fake_delivery_options' ), 20, 3 );
+		$this->http->timeframe_body = $this->one_delivery_date();
 
 		try {
 			$this->run_blocks_lookup( '999' );
@@ -704,7 +706,6 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 			$this->assertTrue( (bool) WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker', false ), 'The lookup after the switch back must mark the address again.' );
 			$this->assertTrue( $this->store_api_reports_invalid_address(), 'The rejected address must block the PostNL order again.' );
 		} finally {
-			remove_filter( 'pre_http_request', array( $this, 'fake_delivery_options' ), 20 );
 			Utils::clear_postnl_checkout_session();
 		}
 	}
@@ -959,6 +960,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 		$result = $this->make_handler( Bulk::class )->generate_label_and_notes( $order->get_id(), array() );
 
 		$this->assertSame( 0, $this->api_calls );
+		$this->assertSame( array(), $this->http->paths );
 		$this->assertSame( 'error', $result['message']['type'] );
 		$this->assertStringContainsString( 'Local pickup', $result['message']['message'] );
 		$this->assertArrayNotHasKey( 'labels_data', $result );
@@ -1005,6 +1007,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 		$saved = $single->save_meta_value( $order->get_id(), array() );
 		$this->assertSame( '3SDEVC000000001', $saved['labels']['label']['barcode'] );
 		$this->assertSame( 0, $this->api_calls );
+		$this->assertSame( array(), $this->http->paths );
 
 		$wp_meta_boxes = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		try {

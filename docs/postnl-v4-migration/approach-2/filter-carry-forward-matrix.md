@@ -5,9 +5,8 @@ path, with the **same parameter shape** as the legacy path. This documents where
 each public filter/action fires in legacy, and how it carries forward to the V4
 services (label, returns, smart returns) that exist today.
 
-Two gates still guard every V4 path (a validated New API Key *and* the per-flow
-`postnl_sdk_enable_{flow}` flag, both default off), so this changes nothing for
-merchants until a flow is turned on.
+Every flow runs on V4 once a validated API key is set; the per-flow
+`postnl_sdk_enable_{flow}` flags are gone.
 
 ## Matrix
 
@@ -49,10 +48,10 @@ merchants until a flow is turned on.
   country (say NL to DE) would otherwise keep the domestic product code on a
   foreign address, and a code the SDK `Country` enum does not know (`'UK'`, `'NLD'`)
   would be reset to NL by `Request_Builder::country()`. Both the label and the
-  return service now compare the country before and after the overlay; when it
-  changed they log a warning and fall back to the legacy pipeline, which passes
-  the string through and lets PostNL judge it — the pre-V4 behaviour for exactly
-  the orders a filter touches in a way V4 does not model.
+  return service now compare the country before and after the overlay. The label
+  service keeps a new country in the same shipping zone on V4 and refuses one in
+  another zone with an error on the order; the return service still falls back
+  to the legacy pipeline.
 
 - **A bad filter return fails loudly on V4.** A `postnl_shipment_addresses`
   callback that forgets to `return` (so the filter yields `null`), or that sets a
@@ -114,7 +113,7 @@ merchants until a flow is turned on.
   exactly this case — omitting the split `street` so the two never conflict. A
   normal address (house number present) is unchanged. PostNL's acceptance of the
   `addressLine` form has not been confirmed against the live endpoint, so verify
-  it in sandbox before flipping `postnl_sdk_enable_label`.
+  it in sandbox.
 
 - **The contact block reads the filtered name on V4, not on legacy — kept by
   design.** Legacy `Contacts` carry only email and phone; the recipient name lives

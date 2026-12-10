@@ -17,11 +17,17 @@ use PostNLWooCommerce\Checkout_Blocks\Extend_Block_Core;
 use PostNLWooCommerce\Frontend\Container;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
+use PostNLWooCommerce\Tests\Support\Fake_V4_Transport;
+use PostNLWooCommerce\Tests\Support\Lookup_Http_Client;
+use PostNLWooCommerce\Tests\Support\Validated_Api_Key;
 
 /**
  * Exercises the classic and blocks delivery options entry points.
  */
 class IncompletePostcodeLookupTest extends IntegrationTestCase {
+
+	use Fake_V4_Transport;
+	use Validated_Api_Key;
 
 	/**
 	 * Backup of the settings singleton's loaded option array.
@@ -38,18 +44,11 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 	private $orig_options = array();
 
 	/**
-	 * Number of HTTP requests sent to the PostNL API during the test.
+	 * Fake V4 transport answering the checkout lookups.
 	 *
-	 * @var int
+	 * @var Lookup_Http_Client
 	 */
-	private $api_calls = 0;
-
-	/**
-	 * Whether the faked PostNL API answers with an error.
-	 *
-	 * @var bool
-	 */
-	private $api_fails = false;
+	private $http;
 
 	/**
 	 * Messages written to the WooCommerce log during the test.
@@ -83,7 +82,9 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 		$settings            = Settings::get_instance();
 		$this->orig_settings = $settings->settings;
 
-		$settings->settings['api_keys']                   = 'test-key';
+		$this->set_validated_api_key( 'test-key' );
+		$settings->settings['customer_code']              = 'DEVC';
+		$settings->settings['customer_num']               = '11223344';
 		$settings->settings['environment_mode']           = 'sandbox';
 		$settings->settings['cut_off_time']               = '18:00';
 		$settings->settings['enable_delivery_days']       = 'yes';
@@ -95,7 +96,8 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 
 		wc_clear_notices();
 		$this->clear_lookup_failure_throttle();
-		add_filter( 'pre_http_request', array( $this, 'fake_postnl_api' ), 10, 3 );
+		$this->http = new Lookup_Http_Client();
+		$this->fake_v4_transport( $this->http );
 		add_filter( 'woocommerce_logger_log_message', array( $this, 'capture_log' ), 10, 3 );
 	}
 
@@ -103,7 +105,8 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 	 * Restore global state.
 	 */
 	protected function tearDown(): void {
-		remove_filter( 'pre_http_request', array( $this, 'fake_postnl_api' ), 10 );
+		$this->restore_v4_transport();
+		$this->clear_validated_api_key();
 		remove_filter( 'woocommerce_logger_log_message', array( $this, 'capture_log' ), 10 );
 		remove_filter( 'wp_doing_ajax', '__return_true' );
 		remove_filter( 'wp_die_ajax_handler', array( $this, 'ajax_die_handler' ) );
@@ -116,42 +119,6 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 		wc_clear_notices();
 
 		parent::tearDown();
-	}
-
-	/**
-	 * Answer PostNL API requests without reaching the network.
-	 *
-	 * @param false|array $preempt Short-circuit value.
-	 * @param array       $args    Request arguments.
-	 * @param string      $url     Request URL.
-	 *
-	 * @return false|array
-	 */
-	public function fake_postnl_api( $preempt, $args, $url ) {
-		if ( false === strpos( $url, 'postnl.nl' ) ) {
-			return $preempt;
-		}
-
-		++$this->api_calls;
-
-		// The error text repeats the API key and the postcode, so the tests can check both are masked.
-		$body = $this->api_fails
-			? array( 'Errors' => array( array( 'Description' => 'Invalid ApiKey test-key for postcode 6591 BA' ) ) )
-			: array(
-				'DeliveryOptions' => array(),
-				'PickupOptions'   => array(),
-			);
-
-		return array(
-			'headers'  => array(),
-			'body'     => wp_json_encode( $body ),
-			'response' => array(
-				'code'    => $this->api_fails ? 400 : 200,
-				'message' => $this->api_fails ? 'Bad Request' : 'OK',
-			),
-			'cookies'  => array(),
-			'filename' => null,
-		);
 	}
 
 	/**
@@ -335,7 +302,7 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 	public function test_classic_skips_lookup_for_incomplete_postcode( string $country, string $postcode ): void {
 		$this->run_classic( $country, $postcode );
 
-		$this->assertSame( 0, $this->api_calls );
+		$this->assertSame( array(), $this->http->paths );
 		$this->assertSame( 0, wc_notice_count( 'error' ) );
 	}
 
@@ -350,18 +317,18 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 	public function test_classic_runs_lookup_for_complete_postcode( string $country, string $postcode ): void {
 		$this->run_classic( $country, $postcode );
 
-		$this->assertGreaterThan( 0, $this->api_calls );
+		$this->assertNotEmpty( $this->http->paths );
 	}
 
 	/**
 	 * @testdox Classic checkout does not turn a PostNL API error into an error notice.
 	 */
 	public function test_classic_api_error_adds_no_notice(): void {
-		$this->api_fails = true;
+		$this->http->failure = Lookup_Http_Client::problem( 400, 'Invalid ApiKey test-key for postcode 6591 BA' );
 
 		$this->run_classic( 'NL', '6591 BA' );
 
-		$this->assertGreaterThan( 0, $this->api_calls );
+		$this->assertNotEmpty( $this->http->paths );
 		$this->assertSame( 0, wc_notice_count( 'error' ) );
 	}
 
@@ -369,7 +336,7 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 	 * @testdox Classic checkout logs a PostNL API error while plugin logging is off.
 	 */
 	public function test_classic_api_error_is_logged_with_plugin_logging_off(): void {
-		$this->api_fails = true;
+		$this->http->failure = Lookup_Http_Client::problem( 400, 'Invalid ApiKey test-key for postcode 6591 BA' );
 
 		$this->run_classic( 'NL', '6591 BA' );
 
@@ -387,7 +354,7 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 	public function test_blocks_skips_lookup_for_incomplete_postcode( string $country, string $postcode ): void {
 		$response = $this->run_blocks( $country, $postcode );
 
-		$this->assertSame( 0, $this->api_calls );
+		$this->assertSame( array(), $this->http->paths );
 		$this->assertTrue( $response['success'] );
 		$this->assertFalse( $response['data']['show_container'] );
 	}
@@ -403,7 +370,7 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 	public function test_blocks_runs_lookup_for_complete_postcode( string $country, string $postcode ): void {
 		$response = $this->run_blocks( $country, $postcode );
 
-		$this->assertGreaterThan( 0, $this->api_calls );
+		$this->assertNotEmpty( $this->http->paths );
 		$this->assertTrue( $response['success'] );
 	}
 
@@ -411,11 +378,11 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 	 * @testdox Blocks endpoint answers with a valid response instead of a 500 when the PostNL API errors.
 	 */
 	public function test_blocks_api_error_returns_valid_response(): void {
-		$this->api_fails = true;
+		$this->http->failure = Lookup_Http_Client::problem( 400, 'Invalid ApiKey test-key for postcode 6591 BA' );
 
 		$response = $this->run_blocks( 'NL', '6591 BA' );
 
-		$this->assertGreaterThan( 0, $this->api_calls );
+		$this->assertNotEmpty( $this->http->paths );
 		$this->assertTrue( $response['success'] );
 		$this->assertFalse( $response['data']['show_container'] );
 		$this->assertSame( array(), $response['data']['delivery_options'] );
@@ -425,7 +392,7 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 	 * @testdox Blocks endpoint logs a PostNL API error while plugin logging is off.
 	 */
 	public function test_blocks_api_error_is_logged_with_plugin_logging_off(): void {
-		$this->api_fails = true;
+		$this->http->failure = Lookup_Http_Client::problem( 400, 'Invalid ApiKey test-key for postcode 6591 BA' );
 
 		$this->run_blocks( 'NL', '6591 BA' );
 
@@ -440,5 +407,18 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 		$this->run_blocks( 'NL', '6591 BA' );
 
 		$this->assertSame( array(), $this->logged_failures() );
+	}
+
+	/**
+	 * @testdox Classic checkout sends no lookup and clears the PostNL session without a validated API key.
+	 */
+	public function test_classic_sends_no_lookup_without_a_validated_key(): void {
+		$this->clear_validated_api_key();
+
+		$this->run_classic( 'NL', '6591 BA' );
+
+		$this->assertSame( array(), $this->http->paths );
+		$this->assertSame( array(), $this->logged_failures() );
+		$this->assertSame( 0, wc_notice_count( 'error' ) );
 	}
 }

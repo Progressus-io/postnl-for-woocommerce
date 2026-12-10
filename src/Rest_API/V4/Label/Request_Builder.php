@@ -477,6 +477,16 @@ class Request_Builder {
 	}
 
 	/**
+	 * Whether the SDK knows a country code, so country() will not reset it to NL.
+	 *
+	 * @param string $code ISO 3166-1 alpha-2 country code.
+	 * @return bool
+	 */
+	public static function is_known_country( string $code ): bool {
+		return null !== Country::tryFrom( strtoupper( $code ) );
+	}
+
+	/**
 	 * Resolve a shipment-type string into the SDK ShipmentType enum.
 	 *
 	 * @param string $type ShipmentType value, e.g. 'parcel'.

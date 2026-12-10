@@ -35,6 +35,20 @@ class Eligibility {
 	const LETTERBOX_48_CODE = '2948';
 
 	/**
+	 * Reasons check() gives for an order the V4 service does not label.
+	 */
+	const REASON_NO_COLLO                   = 'no_collo';
+	const REASON_PICKUP_WITHOUT_LOCATION    = 'pickup_without_location';
+	const REASON_RETURN                     = 'return';
+	const REASON_MORNING_WITHOUT_CONTACT    = 'morning_without_contact';
+	const REASON_BE_DELIVERY_WINDOW         = 'be_delivery_window';
+	const REASON_PICKUP_ABROAD              = 'pickup_abroad';
+	const REASON_ID_CHECK_BE_TO_NL          = 'id_check_be_to_nl';
+	const REASON_NO_PRODUCT                 = 'no_product';
+	const REASON_AGE_CHECK_WITH_WINDOW      = 'age_check_with_window';
+	const REASON_DELIVERY_CODE_WITH_MORNING = 'delivery_code_with_morning';
+
+	/**
 	 * Resolve the V4 mapper result for an order's product combination.
 	 *
 	 * The selected options are passed through so a service-bearing combination
@@ -78,8 +92,41 @@ class Eligibility {
 
 	/**
 	 * Decide whether the collected signals describe a shipment the V4 service
-	 * handles — a domestic NL, NL to BE, BE to BE or NL, or EU/ROW international parcel
-	 * (single- or multi-collo), a domestic NL letterbox (mailbox parcel 2928/2948), or an
+	 * handles.
+	 *
+	 * @param array $signals Signal set assembled by Service::gather_signals(); see check().
+	 * @return bool
+	 */
+	public static function is_eligible( array $signals ): bool {
+		return '' === self::check( $signals );
+	}
+
+	/**
+	 * Whether an order refused for this reason still goes to the legacy pipeline.
+	 *
+	 * These hand-offs wait on a decision about their V4 route. Every other reason
+	 * stops the label with an error on the order.
+	 *
+	 * @param string $reason One of the REASON_* constants.
+	 * @return bool
+	 */
+	public static function stays_on_legacy( string $reason ): bool {
+		return in_array(
+			$reason,
+			array(
+				self::REASON_RETURN,
+				self::REASON_PICKUP_ABROAD,
+				self::REASON_ID_CHECK_BE_TO_NL,
+				self::REASON_BE_DELIVERY_WINDOW,
+			),
+			true
+		);
+	}
+
+	/**
+	 * Check the collected signals against what the V4 service handles: a domestic
+	 * NL, NL to BE, BE to BE or NL, or EU/ROW international parcel (single- or
+	 * multi-collo), a domestic NL letterbox (mailbox parcel 2928/2948), or an
 	 * international packet.
 	 *
 	 * @param array $signals {
@@ -98,13 +145,13 @@ class Eligibility {
 	 *     @type string $destination         Shipping zone.
 	 *     @type array  $mapped              V4_Mapper::map() result.
 	 * }
-	 * @return bool
+	 * @return string '' when V4 handles the order, otherwise one of the REASON_* constants.
 	 */
-	public static function is_eligible( array $signals ): bool {
+	public static function check( array $signals ): string {
 		// Multi-collo (num_labels > 1) is supported via multiple request items;
 		// only a missing/invalid collo count is rejected here.
 		if ( (int) ( $signals['num_labels'] ?? 1 ) < 1 ) {
-			return false;
+			return self::REASON_NO_COLLO;
 		}
 
 		$is_pickup = ! empty( $signals['is_pickup'] );
@@ -112,11 +159,11 @@ class Eligibility {
 		// A pickup point ships as a DeliveryLocation, which needs the location code.
 		// Without one the label would silently go to the customer's home address.
 		if ( $is_pickup && '' === (string) ( $signals['pickup_id'] ?? '' ) ) {
-			return false;
+			return self::REASON_PICKUP_WITHOUT_LOCATION;
 		}
 
 		if ( ! empty( $signals['has_return'] ) ) {
-			return false;
+			return self::REASON_RETURN;
 		}
 
 		// Evening and morning are deliveryWindow services on the same product code, so they
@@ -126,7 +173,7 @@ class Eligibility {
 		$window = (string) ( $signals['delivery_window'] ?? '' );
 
 		if ( 'morning' === $window && empty( $signals['has_contact'] ) ) {
-			return false;
+			return self::REASON_MORNING_WITHOUT_CONTACT;
 		}
 
 		$origin      = (string) ( $signals['origin'] ?? '' );
@@ -140,12 +187,12 @@ class Eligibility {
 			&& in_array( $destination, array( 'EU', 'ROW' ), true );
 
 		if ( ! $is_domestic && ! $is_cross_border && ! $is_from_be && ! $is_international ) {
-			return false;
+			return self::REASON_NO_PRODUCT;
 		}
 
 		// An evening or morning slot from a BE store has not been verified against the sandbox.
 		if ( $is_from_be && in_array( $window, array( 'evening', 'morning' ), true ) ) {
-			return false;
+			return self::REASON_BE_DELIVERY_WINDOW;
 		}
 
 		// The mapper is authoritative: for a combination it marks as having a V4
@@ -156,21 +203,26 @@ class Eligibility {
 		$mapped        = $signals['mapped'] ?? array();
 		$shipment_type = (string) ( $mapped['shipmentType'] ?? '' );
 
+		// The mapper's "needs confirmation" rows are the EU and ROW pickup point and the
+		// BE to NL ID check, which wait on PostNL confirming their V4 product.
+		if ( empty( $mapped['has_v4_equivalent'] ) && V4_Mapper::REASON_NEEDS_CONFIRMATION === ( $mapped['legacy_only_reason'] ?? '' ) ) {
+			return $is_pickup ? self::REASON_PICKUP_ABROAD : self::REASON_ID_CHECK_BE_TO_NL;
+		}
+
 		if ( empty( $mapped['has_v4_equivalent'] ) || ! empty( $mapped['deliveryLocation'] ) !== $is_pickup ) {
-			return false;
+			return self::REASON_NO_PRODUCT;
 		}
 
 		// labelconfirm rejects the age check combined with an evening or morning window,
-		// and the delivery-code product combined with a morning one, so such an order
-		// stays on legacy rather than being routed to a request PostNL rejects.
+		// and the delivery-code product combined with a morning one.
 		$services = (array) ( $mapped['services'] ?? array() );
 
 		if ( in_array( $window, array( 'evening', 'morning' ), true ) && array_key_exists( 'minimalAgeCheck', $services ) ) {
-			return false;
+			return self::REASON_AGE_CHECK_WITH_WINDOW;
 		}
 
 		if ( 'morning' === $window && 'deliverycode' === ( $services['deliveryConfirmation'] ?? '' ) ) {
-			return false;
+			return self::REASON_DELIVERY_CODE_WITH_MORNING;
 		}
 
 		// Letterbox is the domestic mailbox parcel (2928/2948) or, carrying an international
@@ -180,14 +232,14 @@ class Eligibility {
 		$is_international_packet = ! $is_domestic && $has_bundle;
 
 		if ( 'letterbox' === $shipment_type ) {
-			return $is_domestic ? ! $has_bundle : $is_international_packet;
+			$fits = $is_domestic ? ! $has_bundle : $is_international_packet;
+		} elseif ( 'packet' === $shipment_type ) {
+			$fits = $is_international_packet;
+		} else {
+			$fits = 'parcel' === $shipment_type;
 		}
 
-		if ( 'packet' === $shipment_type ) {
-			return $is_international_packet;
-		}
-
-		return 'parcel' === $shipment_type;
+		return $fits ? '' : self::REASON_NO_PRODUCT;
 	}
 
 	/**

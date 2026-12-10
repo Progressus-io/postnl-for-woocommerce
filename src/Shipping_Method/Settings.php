@@ -496,29 +496,10 @@ class Settings extends \WC_Settings_API {
 
 			// Shipping Outside Europe Settings.
 			'shipping_outside_eu_title'       => array(
-				'title'       => esc_html__( 'Shipping Outside Europe Settings', 'postnl-for-woocommerce' ),
-				'type'        => 'title',
-				'description' => esc_html__( 'Please insert your Parcels non-EU credentials.', 'postnl-for-woocommerce' ),
+				'title' => esc_html__( 'Shipping Outside Europe Settings', 'postnl-for-woocommerce' ),
+				'type'  => 'title',
 			),
-			'globalpack_barcode_type'         => array(
-				'title'             => esc_html__( 'Parcels non-EU Barcode Type', 'postnl-for-woocommerce' ),
-				'type'              => 'text',
-				'description'       => '',
-				'desc_tip'          => true,
-				'default'           => '',
-				'placeholder'       => esc_html__( 'CD', 'postnl-for-woocommerce' ),
-				'custom_attributes' => array( 'maxlength' => '10' ),
-			),
-			'globalpack_customer_code'        => array(
-				'title'             => esc_html__( 'Parcels non-EU Customer Code', 'postnl-for-woocommerce' ),
-				'type'              => 'text',
-				'description'       => '',
-				'desc_tip'          => true,
-				'default'           => '',
-				'placeholder'       => esc_html__( '1234', 'postnl-for-woocommerce' ),
-				'custom_attributes' => array( 'maxlength' => '10' ),
-			),
-			'hs_tariff_code'                  => array(
+			'hs_tariff_code'                => array(
 				'title'       => esc_html__( 'Default HS Tariff Code', 'postnl-for-woocommerce' ),
 				'type'        => 'text',
 				'description' => esc_html__( 'The HS tariff code is used by customs to classify goods. The HS tariff code can be found on the website of the Dutch Chamber of Commerce.', 'postnl-for-woocommerce' ),
@@ -1920,24 +1901,6 @@ class Settings extends \WC_Settings_API {
 		$dropoff_days   = $this->get_dropoff_days();
 
 		return array_diff( $completed_days, $dropoff_days );
-	}
-
-	/**
-	 * Get globalpack type barcode from the settings.
-	 *
-	 * @return String
-	 */
-	public function get_globalpack_barcode_type() {
-		return $this->get_country_option( 'globalpack_barcode_type', '' );
-	}
-
-	/**
-	 * Get globalpack customer code from the settings.
-	 *
-	 * @return String
-	 */
-	public function get_globalpack_customer_code() {
-		return $this->get_country_option( 'globalpack_customer_code', '' );
 	}
 
 	/**

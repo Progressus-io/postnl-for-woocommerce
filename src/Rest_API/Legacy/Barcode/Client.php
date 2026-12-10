@@ -41,7 +41,7 @@ class Client extends Base implements Barcode_Service_Interface {
 	 * @return Array.
 	 */
 	public function compose_url_params() {
-		$range = Utils::get_barcode_range( $this->item_info->query_args['barcode_type'], $this->item_info->query_args['globalpack_customer_code'] );
+		$range = Utils::get_barcode_range( $this->item_info->query_args['barcode_type'], '' );
 
 		return array(
 			'Type'           => $this->item_info->query_args['barcode_type'],

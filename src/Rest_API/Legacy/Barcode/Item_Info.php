@@ -95,19 +95,7 @@ class Item_Info extends Base_Info {
 	 * Set extra API args.
 	 */
 	public function set_extra_data_to_api_args() {
-		$this->set_rest_of_world_args();
 		$this->set_custom_customer_code();
-	}
-
-	/**
-	 * Change or set the args value for rest of the world.
-	 */
-	public function set_rest_of_world_args() {
-		if ( ! $this->is_rest_of_world() ) {
-			return;
-		}
-
-		$this->api_args['settings']['customer_code'] = $this->settings->get_globalpack_customer_code();
 	}
 
 	/**
@@ -170,11 +158,6 @@ class Item_Info extends Base_Info {
 					}
 
 					return $self->string_length_sanitization( $serie, 19 );
-				},
-			),
-			'globalpack_customer_code' => array(
-				'sanitize' => function ( $value ) use ( $self ) {
-					return $self->string_length_sanitization( $value, 4 );
 				},
 			),
 		);

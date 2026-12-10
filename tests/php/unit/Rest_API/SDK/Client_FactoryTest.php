@@ -120,7 +120,7 @@ class Client_FactoryTest extends UnitTestCase {
 	 * @testdox An empty API key is accepted by the SDK builder; the non-empty guard lives upstream
 	 *
 	 * withApiKey() trims and stores whatever it is handed without throwing, so the
-	 * "don't run V4 without a key" decision is the caller's (Service_Factory::has_v4_key()),
+	 * "don't run V4 without a key" decision is the caller's (Service_Factory::has_validated_key()),
 	 * not this factory's. build() must not fatal on an empty key.
 	 */
 	public function test_empty_api_key_is_accepted(): void {

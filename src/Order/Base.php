@@ -105,14 +105,17 @@ abstract class Base {
 	}
 
 	/**
-	 * Whether the "Label in the box" return label may be requested for this request.
+	 * Whether the "Label in the box" return label may be requested.
+	 *
+	 * Never: PostNL dropped label in the box on V4 for NL and BE stores, and labels
+	 * only run on V4.
 	 *
 	 * @return bool
 	 *
 	 * @since 6.0.0
 	 */
 	protected function is_label_in_the_box_available(): bool {
-		return $this->service_factory()->label_in_the_box_available();
+		return false;
 	}
 
 	/**
@@ -652,26 +655,19 @@ abstract class Base {
 			'label_in_the_box' => $this->is_label_in_the_box_available(),
 		);
 
-		if ( $this->service_factory()->barcode_from_label() ) {
-			// V4: the label call issues the barcode(s); there is no standalone barcode
-			// request. Generate the label first, then harvest the barcode(s) out of the
-			// label response into the same barcodes[] shape the prefetch path produces.
-			// The V4 service reports one barcode per collo, including the ones it
-			// prefetched for an order handed to legacy: the merged label keeps only the
-			// first collo's.
-			$label_post_data['is_return_activated'] = $this->is_return_function_activated( $order );
+		// The label call issues the barcode(s); there is no standalone barcode
+		// request. Generate the label first, then harvest the barcode(s) out of the
+		// label response into the same barcodes[] shape the prefetch path produces.
+		// The V4 service reports one barcode per collo, including the ones it
+		// prefetched for an order handed to legacy: the merged label keeps only the
+		// first collo's. Without a validated API key label_service() throws the
+		// add-key error before any request.
+		$label_post_data['is_return_activated'] = $this->is_return_function_activated( $order );
 
-			$label_service = $this->service_factory()->label_service();
-			$labels        = $label_service->create( $label_post_data );
-			$issued        = $label_service instanceof V4_Label_Service ? $label_service->issued_barcodes() : array();
-			$barcodes      = ! empty( $issued ) ? $issued : $this->harvest_barcodes_or_fail( $labels );
-		} else {
-			$label_post_data                        = $this->prefetch_label_barcodes( $label_post_data );
-			$label_post_data['is_return_activated'] = $this->is_return_function_activated( $order );
-
-			$labels   = $this->create_label( $label_post_data );
-			$barcodes = $label_post_data['barcodes'];
-		}
+		$label_service = $this->service_factory()->label_service();
+		$labels        = $label_service->create( $label_post_data );
+		$issued        = $label_service instanceof V4_Label_Service ? $label_service->issued_barcodes() : array();
+		$barcodes      = ! empty( $issued ) ? $issued : $this->harvest_barcodes_or_fail( $labels );
 
 		/*
 		Temporarily commented.
@@ -1547,19 +1543,6 @@ abstract class Base {
 		}
 
 		return $labels;
-	}
-
-	/**
-	 * Create PostNL letterbox label for current order
-	 *
-	 * @param array $post_data Order post data.
-	 *
-	 * @return array
-	 *
-	 * @throws \Exception Error when response has an error.
-	 */
-	public function maybe_create_letterbox( $post_data ) {
-		return $this->service_factory()->letterbox_service()->create( $post_data );
 	}
 
 	/**

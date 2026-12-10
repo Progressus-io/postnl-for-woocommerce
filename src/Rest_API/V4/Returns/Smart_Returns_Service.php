@@ -42,8 +42,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * picks the return product from the sender and receiver countries, so no product
  * code is sent. Belgian stores return to their home address only, as business
  * reply numbers exist for NL stores alone. Consumers in other countries fall back
- * to the untouched legacy Smart Returns pipeline. Because both gates (a validated
- * V4 key and the per-flow flag) default off, merging this changes nothing for merchants.
+ * to the untouched legacy Smart Returns pipeline.
  *
  * Unlike the outbound return-label service this does not extend Order\Base or
  * write to order meta: a Smart Return produces an email-only printcode, exactly

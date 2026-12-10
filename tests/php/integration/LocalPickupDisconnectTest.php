@@ -21,12 +21,15 @@ use PostNLWooCommerce\Order\Single;
 use PostNLWooCommerce\Product\Single as Product_Single;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
+use PostNLWooCommerce\Tests\Support\Validated_Api_Key;
 use PostNLWooCommerce\Utils;
 
 /**
  * Exercises every entry point that decides whether an order is a PostNL order.
  */
 class LocalPickupDisconnectTest extends IntegrationTestCase {
+
+	use Validated_Api_Key;
 
 	/**
 	 * Backup of the settings singleton's loaded option array.
@@ -88,7 +91,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 		$settings            = Settings::get_instance();
 		$this->orig_settings = $settings->settings;
 
-		$settings->settings['api_keys']                   = 'test-key';
+		$this->set_validated_api_key( 'test-key' );
 		$settings->settings['environment_mode']           = 'sandbox';
 		$settings->settings['cut_off_time']               = '18:00';
 		$settings->settings['enable_delivery_days']       = 'yes';
@@ -140,6 +143,7 @@ class LocalPickupDisconnectTest extends IntegrationTestCase {
 			}
 		}
 
+		$this->clear_validated_api_key();
 		Settings::get_instance()->settings = $this->orig_settings;
 		foreach ( $this->orig_options as $option => $value ) {
 			update_option( $option, $value );

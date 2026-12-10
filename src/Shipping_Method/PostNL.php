@@ -103,12 +103,10 @@ class PostNL extends \WC_Shipping_Flat_Rate {
 		// than the settings singleton, which may still hold the pre-save value.
 		$is_sandbox = ( 'production' !== $this->get_option( 'environment_mode' ) );
 		$new_field  = $is_sandbox ? 'api_keys_sandbox_new' : 'api_keys_new';
-		$orig_field = $is_sandbox ? 'api_keys_sandbox' : 'api_keys';
 
-		$new_key  = trim( (string) $this->get_option( $new_field ) );
-		$original = trim( (string) $this->get_option( $orig_field ) );
+		$new_key = trim( (string) $this->get_option( $new_field ) );
 
-		if ( '' === $new_key || $new_key === $original ) {
+		if ( '' === $new_key ) {
 			$settings->set_api_key_new_validated( false, null, $is_sandbox );
 			$settings->set_new_key_status_reason( '', $is_sandbox );
 			return;

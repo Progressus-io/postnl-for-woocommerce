@@ -269,13 +269,28 @@ class SettingsNewApiKeyTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox build_new_key_status shows the Same-as-old amber state.
+	 * The old key is no longer special-cased: once it passes the V4 check it is a
+	 * working key, while the header still tells PostNL it is the same key.
+	 *
+	 * @testdox build_new_key_status shows a validated key that matches the old key as Valid.
 	 */
-	public function test_build_status_same_as_old(): void {
-		$status = $this->sut->build_new_key_status( 'SAMEKEY', 'SAMEKEY', false, false, true, '' );
+	public function test_build_status_validated_same_key_is_valid(): void {
+		$status = $this->sut->build_new_key_status( 'SAMEKEY', 'SAMEKEY', true, false, true, '' );
 
 		$this->assertSame( 'Same', $status['header'] );
-		$this->assertStringContainsStringIgnoringCase( 'already had', $status['summary'] );
+		$this->assertSame( '#008a20', $status['color'] );
+		$this->assertStringContainsStringIgnoringCase( 'working', $status['summary'] );
+	}
+
+	/**
+	 * @testdox build_new_key_status shows an unvalidated key that matches the old key by its failure reason.
+	 */
+	public function test_build_status_unvalidated_same_key_uses_reason(): void {
+		$status = $this->sut->build_new_key_status( 'SAMEKEY', 'SAMEKEY', false, false, true, 'invalid' );
+
+		$this->assertSame( 'Same', $status['header'] );
+		$this->assertSame( '#d63638', $status['color'] );
+		$this->assertStringContainsStringIgnoringCase( 'rejected', $status['summary'] );
 	}
 
 	/**

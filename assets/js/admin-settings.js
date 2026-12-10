@@ -30,7 +30,7 @@
 		/**
 		 * Check the "API Key" field against PostNL when the merchant leaves it, so
 		 * the status row is right while they are still typing rather than only after
-		 * a save. Empty and same-as-old keys are decided here without a call.
+		 * a save. An empty or unchanged key is decided here without a call.
 		 */
 		init_new_api_key_check: function() {
 			if ( typeof postnlApiKeyCheck === 'undefined' ) {
@@ -48,14 +48,12 @@
 			var env       = isSandbox ? 'sandbox' : 'production';
 			var $row      = jQuery( '.postnl-new-key-status-row[data-postnl-env="' + env + '"]' );
 			var key       = jQuery.trim( $field.val() );
-			var oldField  = isSandbox ? '#woocommerce_postnl_api_keys_sandbox' : '#woocommerce_postnl_api_keys';
-			var oldKey    = jQuery.trim( jQuery( oldField ).val() || '' );
 			// The value the field was rendered with, i.e. the saved key. Blurring
 			// it unchanged must not fire a check — the row already shows its state.
 			var savedKey  = jQuery.trim( $field.prop( 'defaultValue' ) || '' );
 
-			// Nothing distinct or unsaved to check: leave the row as rendered.
-			if ( '' === key || key === oldKey || key === savedKey ) {
+			// Nothing unsaved to check: leave the row as rendered.
+			if ( '' === key || key === savedKey ) {
 				return;
 			}
 
@@ -132,11 +130,9 @@
 
 		display_api_key_field: function() {
 			var value = jQuery( '#woocommerce_postnl_environment_mode' ).val();
-			var productionRows = jQuery( '#woocommerce_postnl_api_keys' ).closest( 'tr' )
-				.add( jQuery( '#woocommerce_postnl_api_keys_new' ).closest( 'tr' ) )
+			var productionRows = jQuery( '#woocommerce_postnl_api_keys_new' ).closest( 'tr' )
 				.add( jQuery( '.postnl-new-key-status-row[data-postnl-env="production"]' ) );
-			var sandboxRows = jQuery( '#woocommerce_postnl_api_keys_sandbox' ).closest( 'tr' )
-				.add( jQuery( '#woocommerce_postnl_api_keys_sandbox_new' ).closest( 'tr' ) )
+			var sandboxRows = jQuery( '#woocommerce_postnl_api_keys_sandbox_new' ).closest( 'tr' )
 				.add( jQuery( '.postnl-new-key-status-row[data-postnl-env="sandbox"]' ) );
 
 			if ( 'production' === value ) {

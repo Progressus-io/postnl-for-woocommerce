@@ -71,10 +71,9 @@ class Api_Key_Check {
 			? trim( (string) $settings->get_api_key_sandbox() )
 			: trim( (string) $settings->get_api_key() );
 
-		// Empty and same-as-old are decidable without touching PostNL. The browser
-		// already skips those, but guard here too so a crafted request cannot spend
-		// a barcode on them.
-		if ( '' === $new_key || $new_key === $original ) {
+		// An empty key is decidable without touching PostNL. The browser already
+		// skips it, but guard here too so a crafted request cannot spend a barcode.
+		if ( '' === $new_key ) {
 			wp_send_json_success( $settings->build_new_key_status( $new_key, $original, false, $is_sandbox, false ) );
 		}
 

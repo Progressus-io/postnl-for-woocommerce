@@ -86,20 +86,7 @@ class Settings extends \WC_Settings_API {
 				'default'     => 'production',
 				'placeholder' => '',
 			),
-			// Legacy production key. Renamed to "Old API Key" and only rendered when
-			// a value is already stored (see the gating in get_setting_fields()); a
-			// fresh install shows the "API Key" field alone. Kept read-only so
-			// merchants enter their key in the new field ahead of the API migration.
-			'api_keys'                        => array(
-				'title'             => esc_html__( 'Old API Key', 'postnl-for-woocommerce' ),
-				'type'              => 'text',
-				'description'       => esc_html__( 'The key you were using before. It is locked because new keys go in the field below.', 'postnl-for-woocommerce' ),
-				'desc_tip'          => false,
-				'default'           => '',
-				'placeholder'       => '',
-				'custom_attributes' => array( 'readonly' => 'readonly' ),
-			),
-			'api_keys_new'                    => array(
+			'api_keys_new'                  => array(
 				'title'       => esc_html__( 'API Key', 'postnl-for-woocommerce' ),
 				'type'        => 'text',
 				'description' => esc_html__( 'Enter your PostNL API key here. You can get it from the Self Service module on the PostNL Business Portal.', 'postnl-for-woocommerce' ),
@@ -110,15 +97,6 @@ class Settings extends \WC_Settings_API {
 			'api_keys_new_status'             => array(
 				'type'        => 'postnl_new_key_status',
 				'environment' => 'production',
-			),
-			'api_keys_sandbox'                => array(
-				'title'             => esc_html__( 'Old Sandbox API Key', 'postnl-for-woocommerce' ),
-				'type'              => 'text',
-				'description'       => esc_html__( 'The sandbox key you were using before. It is locked because new keys go in the field below.', 'postnl-for-woocommerce' ),
-				'desc_tip'          => false,
-				'default'           => '',
-				'placeholder'       => '',
-				'custom_attributes' => array( 'readonly' => 'readonly' ),
 			),
 			'api_keys_sandbox_new'            => array(
 				'title'       => esc_html__( 'Sandbox API Key', 'postnl-for-woocommerce' ),
@@ -750,19 +728,6 @@ class Settings extends \WC_Settings_API {
 
 		);
 
-		// The legacy key fields are shown only when a key is already stored: a
-		// fresh install enters its key in the new "API Key" field alone. The
-		// decision is made on the saved value (not the posted one) so a failed
-		// save does not make the field flicker in and out. Reading the raw option
-		// directly avoids recursing through get_country_option()/filter_setting_fields().
-		if ( '' === trim( (string) $this->get_option( 'api_keys' ) ) ) {
-			unset( $fields['api_keys'] );
-		}
-
-		if ( '' === trim( (string) $this->get_option( 'api_keys_sandbox' ) ) ) {
-			unset( $fields['api_keys_sandbox'] );
-		}
-
 		return $fields;
 	}
 
@@ -857,21 +822,27 @@ class Settings extends \WC_Settings_API {
 	}
 
 	/**
-	 * Get API Key from the settings.
+	 * Get the old production API key stored before its field was removed.
+	 *
+	 * Read from the stored settings directly: get_country_option() only returns
+	 * values for fields still in the form.
 	 *
 	 * @return String
 	 */
 	public function get_api_key() {
-		return $this->get_country_option( 'api_keys', '' );
+		return (string) $this->get_option( 'api_keys', '' );
 	}
 
 	/**
-	 * Get sandbox API Key from the settings.
+	 * Get the old sandbox API key stored before its field was removed.
+	 *
+	 * Read from the stored settings directly: get_country_option() only returns
+	 * values for fields still in the form.
 	 *
 	 * @return String
 	 */
 	public function get_api_key_sandbox() {
-		return $this->get_country_option( 'api_keys_sandbox', '' );
+		return (string) $this->get_option( 'api_keys_sandbox', '' );
 	}
 
 	/**
@@ -1008,7 +979,7 @@ class Settings extends \WC_Settings_API {
 	/**
 	 * Return the API key the plugin should actually send to PostNL for the
 	 * current environment. Falls back to the original key whenever the new
-	 * key is empty, identical, or has not been validated.
+	 * key is empty or has not been validated.
 	 *
 	 * @return string
 	 */
@@ -1017,10 +988,6 @@ class Settings extends \WC_Settings_API {
 		$new_key  = $this->get_api_key_new();
 
 		if ( '' === $new_key ) {
-			return $original;
-		}
-
-		if ( $new_key === $original ) {
 			return $original;
 		}
 
@@ -1156,8 +1123,9 @@ class Settings extends \WC_Settings_API {
 	 * Map a new-key state to the status row's colour, label, one-line summary and
 	 * "what to do next" paragraph. Pure: every input is passed in, so the settings
 	 * render path and the on-blur endpoint produce identical copy for the same
-	 * state and cannot drift. The label and colour follow the same header value
-	 * the API calls send, so the screen and PostNL's adoption count agree.
+	 * state and cannot drift. The row follows the key's own state: a validated key
+	 * is green even when it matches the old key, which the header still reports
+	 * as "Same" for PostNL's adoption count.
 	 *
 	 * @param string $new_key    The entered new key.
 	 * @param string $original   The original (pre-migration) key; '' on a fresh install.
@@ -1177,7 +1145,15 @@ class Settings extends \WC_Settings_API {
 		$link    = $this->self_service_link();
 		$has_old = '' !== trim( (string) $original );
 
-		switch ( $header ) {
+		if ( '' === trim( (string) $new_key ) ) {
+			$state = 'No';
+		} elseif ( $validated ) {
+			$state = 'Yes';
+		} else {
+			$state = 'Entered';
+		}
+
+		switch ( $state ) {
 			case 'Yes':
 				if ( ! $saved ) {
 					return array(
@@ -1195,16 +1171,6 @@ class Settings extends \WC_Settings_API {
 					'color'       => '#008a20',
 					'summary'     => __( 'Your API key is working and will be used for the new PostNL APIs.', 'postnl-for-woocommerce' ),
 					'description' => '',
-				);
-
-			case 'Same':
-				return array(
-					'header'      => $header,
-					'label'       => __( 'Same as old key', 'postnl-for-woocommerce' ),
-					'color'       => '#dba617',
-					'summary'     => __( 'This is the key you already had, not a new one.', 'postnl-for-woocommerce' ),
-					// translators: %s is a link to the PostNL Business Portal Self Service module.
-					'description' => sprintf( __( 'You need a separate key. Request one from the %s, then paste it into the field above.', 'postnl-for-woocommerce' ), $link ),
 				);
 
 			case 'Entered':

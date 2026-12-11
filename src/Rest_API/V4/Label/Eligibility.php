@@ -39,11 +39,9 @@ class Eligibility {
 	 */
 	const REASON_NO_COLLO                   = 'no_collo';
 	const REASON_PICKUP_WITHOUT_LOCATION    = 'pickup_without_location';
-	const REASON_RETURN                     = 'return';
 	const REASON_MORNING_WITHOUT_CONTACT    = 'morning_without_contact';
 	const REASON_BE_DELIVERY_WINDOW         = 'be_delivery_window';
 	const REASON_PICKUP_ABROAD              = 'pickup_abroad';
-	const REASON_ID_CHECK_BE_TO_NL          = 'id_check_be_to_nl';
 	const REASON_NO_PRODUCT                 = 'no_product';
 	const REASON_AGE_CHECK_WITH_WINDOW      = 'age_check_with_window';
 	const REASON_DELIVERY_CODE_WITH_MORNING = 'delivery_code_with_morning';
@@ -102,28 +100,6 @@ class Eligibility {
 	}
 
 	/**
-	 * Whether an order refused for this reason still goes to the legacy pipeline.
-	 *
-	 * These hand-offs wait on a decision about their V4 route. Every other reason
-	 * stops the label with an error on the order.
-	 *
-	 * @param string $reason One of the REASON_* constants.
-	 * @return bool
-	 */
-	public static function stays_on_legacy( string $reason ): bool {
-		return in_array(
-			$reason,
-			array(
-				self::REASON_RETURN,
-				self::REASON_PICKUP_ABROAD,
-				self::REASON_ID_CHECK_BE_TO_NL,
-				self::REASON_BE_DELIVERY_WINDOW,
-			),
-			true
-		);
-	}
-
-	/**
 	 * Check the collected signals against what the V4 service handles: a domestic
 	 * NL, NL to BE, BE to BE or NL, or EU/ROW international parcel (single- or
 	 * multi-collo), a domestic NL letterbox (mailbox parcel 2928/2948), or an
@@ -137,7 +113,6 @@ class Eligibility {
 	 *     @type bool   $is_pickup           A pickup point was selected.
 	 *     @type string $pickup_id           PostNL location code of the selected pickup
 	 *                                        point; empty when none could be resolved.
-	 *     @type bool   $has_return          A return label/barcode is involved.
 	 *     @type string $delivery_window     Normalised delivery-day window: 'evening',
 	 *                                        'morning' or 'standard'.
 	 *     @type bool   $has_contact         The receiver has an email or phone number.
@@ -160,10 +135,6 @@ class Eligibility {
 		// Without one the label would silently go to the customer's home address.
 		if ( $is_pickup && '' === (string) ( $signals['pickup_id'] ?? '' ) ) {
 			return self::REASON_PICKUP_WITHOUT_LOCATION;
-		}
-
-		if ( ! empty( $signals['has_return'] ) ) {
-			return self::REASON_RETURN;
 		}
 
 		// Evening and morning are deliveryWindow services on the same product code, so they
@@ -190,8 +161,8 @@ class Eligibility {
 			return self::REASON_NO_PRODUCT;
 		}
 
-		// An evening or morning slot from a BE store has not been verified against the sandbox.
-		if ( $is_from_be && in_array( $window, array( 'evening', 'morning' ), true ) ) {
+		// PostNL has no evening or morning slot within Belgium; production ignores one and makes a standard parcel.
+		if ( 'BE' === $origin && 'BE' === $destination && in_array( $window, array( 'evening', 'morning' ), true ) ) {
 			return self::REASON_BE_DELIVERY_WINDOW;
 		}
 
@@ -203,10 +174,10 @@ class Eligibility {
 		$mapped        = $signals['mapped'] ?? array();
 		$shipment_type = (string) ( $mapped['shipmentType'] ?? '' );
 
-		// The mapper's "needs confirmation" rows are the EU and ROW pickup point and the
-		// BE to NL ID check, which wait on PostNL confirming their V4 product.
+		// The mapper's "needs confirmation" rows are the EU and ROW pickup point, which
+		// production rejects: an NL pickup point can't go on an international label.
 		if ( empty( $mapped['has_v4_equivalent'] ) && V4_Mapper::REASON_NEEDS_CONFIRMATION === ( $mapped['legacy_only_reason'] ?? '' ) ) {
-			return $is_pickup ? self::REASON_PICKUP_ABROAD : self::REASON_ID_CHECK_BE_TO_NL;
+			return self::REASON_PICKUP_ABROAD;
 		}
 
 		if ( empty( $mapped['has_v4_equivalent'] ) || ! empty( $mapped['deliveryLocation'] ) !== $is_pickup ) {

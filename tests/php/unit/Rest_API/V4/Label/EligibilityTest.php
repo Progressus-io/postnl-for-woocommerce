@@ -29,7 +29,6 @@ class EligibilityTest extends UnitTestCase {
 				'num_labels'      => 1,
 				'is_delivery_day' => false,
 				'is_pickup'       => false,
-				'has_return'      => false,
 				'origin'          => 'NL',
 				'destination'     => 'NL',
 				'mapped'          => array(
@@ -574,48 +573,95 @@ class EligibilityTest extends UnitTestCase {
 			'zero collo'                 => array( array( 'num_labels' => 0 ), 'an invalid collo count', Eligibility::REASON_NO_COLLO ),
 			'pickup without a location'  => array( array( 'is_pickup' => true, 'mapped' => array( 'has_v4_equivalent' => true, 'shipmentType' => 'parcel', 'services' => array(), 'deliveryLocation' => array( 'pickupLocationId' => 'x' ) ) ), 'a pickup point with no location code', Eligibility::REASON_PICKUP_WITHOUT_LOCATION ),
 			'pickup on a home row'       => array( array( 'is_pickup' => true, 'pickup_id' => '176227' ), 'a pickup order mapped to a home-delivery row', Eligibility::REASON_NO_PRODUCT ),
-			'return involved'            => array( array( 'has_return' => true ), 'a return label', Eligibility::REASON_RETURN ),
 			'morning without a contact'  => array( array( 'delivery_window' => 'morning' ), 'a morning (08:00-12:00) window with no receiver email or phone', Eligibility::REASON_MORNING_WITHOUT_CONTACT ),
-			'BE to NL evening'           => array( array( 'origin' => 'BE', 'delivery_window' => 'evening' ), 'an evening slot from a BE store', Eligibility::REASON_BE_DELIVERY_WINDOW ),
 			'BE domestic morning'        => array( array( 'origin' => 'BE', 'destination' => 'BE', 'delivery_window' => 'morning', 'has_contact' => true ), 'a morning slot from a BE store', Eligibility::REASON_BE_DELIVERY_WINDOW ),
-			// Identical to the eligible happy path except for the one flag under test.
+			'BE domestic evening'        => array( array( 'origin' => 'BE', 'destination' => 'BE', 'delivery_window' => 'evening' ), 'an evening slot from a BE store', Eligibility::REASON_BE_DELIVERY_WINDOW ),			// Identical to the eligible happy path except for the one flag under test.
 			// Leaving the other mapped keys out would let the shipmentType check reject
 			// this row first, so has_v4_equivalent itself would never be exercised.
 			'no v4 equivalent'           => array( array( 'mapped' => array( 'has_v4_equivalent' => false, 'shipmentType' => 'parcel', 'services' => array(), 'deliveryLocation' => array() ) ), 'no V4 equivalent', Eligibility::REASON_NO_PRODUCT ),
 			'unsupported shipment type'  => array( array( 'mapped' => array( 'has_v4_equivalent' => true, 'shipmentType' => 'pallet', 'services' => array() ) ), 'an unsupported shipment type', Eligibility::REASON_NO_PRODUCT ),
 			'home order on a pickup row' => array( array( 'mapped' => array( 'has_v4_equivalent' => true, 'shipmentType' => 'parcel', 'services' => array(), 'deliveryLocation' => array( 'pickupLocationId' => 'x' ) ) ), 'a home-delivery order mapped to a pickup row', Eligibility::REASON_NO_PRODUCT ),
-			'pickup point abroad'        => array( array( 'destination' => 'EU', 'is_pickup' => true, 'pickup_id' => '176227', 'mapped' => $needs_confirmation ), 'an EU pickup point PostNL has not confirmed on V4', Eligibility::REASON_PICKUP_ABROAD ),
-			'BE to NL ID check'          => array( array( 'origin' => 'BE', 'mapped' => $needs_confirmation ), 'a BE to NL ID check PostNL has not confirmed on V4', Eligibility::REASON_ID_CHECK_BE_TO_NL ),
+			'pickup point on EU order'   => array( array( 'destination' => 'EU', 'is_pickup' => true, 'pickup_id' => '176227', 'mapped' => $needs_confirmation ), 'a pickup point on an EU order', Eligibility::REASON_PICKUP_ABROAD ),
+			'pickup point on ROW order'  => array( array( 'origin' => 'BE', 'destination' => 'ROW', 'is_pickup' => true, 'pickup_id' => '176227', 'mapped' => $needs_confirmation ), 'a pickup point on a non-EU order', Eligibility::REASON_PICKUP_ABROAD ),
 			'domestic packet'            => array( array( 'mapped' => array( 'has_v4_equivalent' => true, 'shipmentType' => 'packet', 'services' => array(), 'deliveryLocation' => array() ) ), 'a packet, which only ships abroad, on a domestic order', Eligibility::REASON_NO_PRODUCT ),
 		);
 	}
 
 	/**
-	 * @testdox stays_on_legacy() keeps only the hand-offs waiting on a V4 route decision.
+	 * @testdox No legacy hand-off is left: Eligibility has no stays_on_legacy().
 	 */
-	public function test_only_pending_hand_offs_stay_on_legacy(): void {
-		$pending = array(
-			Eligibility::REASON_RETURN,
-			Eligibility::REASON_PICKUP_ABROAD,
-			Eligibility::REASON_ID_CHECK_BE_TO_NL,
-			Eligibility::REASON_BE_DELIVERY_WINDOW,
-		);
-		$errors  = array(
-			Eligibility::REASON_NO_COLLO,
-			Eligibility::REASON_PICKUP_WITHOUT_LOCATION,
-			Eligibility::REASON_MORNING_WITHOUT_CONTACT,
-			Eligibility::REASON_NO_PRODUCT,
-			Eligibility::REASON_AGE_CHECK_WITH_WINDOW,
-			Eligibility::REASON_DELIVERY_CODE_WITH_MORNING,
+	public function test_no_legacy_hand_off_remains(): void {
+		$this->assertFalse( method_exists( Eligibility::class, 'stays_on_legacy' ) );
+	}
+
+	/**
+	 * @testdox An evening or morning slot from a BE store to NL routes to V4.
+	 * @dataProvider be_to_nl_window_provider
+	 *
+	 * @param string $window Delivery window.
+	 */
+	public function test_be_to_nl_window_is_eligible( string $window ): void {
+		$signals = $this->signals(
+			array(
+				'origin'          => 'BE',
+				'is_delivery_day' => true,
+				'delivery_window' => $window,
+				'has_contact'     => true,
+				'mapped'          => Eligibility::resolve_mapped( 'BE', 'NL', false, array(), '4890' ),
+			)
 		);
 
-		foreach ( $pending as $reason ) {
-			$this->assertTrue( Eligibility::stays_on_legacy( $reason ), "{$reason} must still go to legacy." );
-		}
+		$this->assertSame( '', Eligibility::check( $signals ), "A BE to NL {$window} parcel should route to V4." );
+	}
 
-		foreach ( $errors as $reason ) {
-			$this->assertFalse( Eligibility::stays_on_legacy( $reason ), "{$reason} must stop the label with an error." );
-		}
+	/**
+	 * BE to NL delivery windows.
+	 *
+	 * @return array
+	 */
+	public static function be_to_nl_window_provider(): array {
+		return array(
+			'evening' => array( 'evening' ),
+			'morning' => array( 'morning' ),
+		);
+	}
+
+	/**
+	 * @testdox A BE to NL ID check (row 72) routes to V4 with only minimalAgeCheck 18+.
+	 */
+	public function test_be_to_nl_id_check_is_eligible_with_age_check_only(): void {
+		$backend = array(
+			'id_check'              => 'yes',
+			'only_home_address'     => 'yes',
+			'signature_on_delivery' => 'yes',
+		);
+		$mapped  = Eligibility::resolve_mapped( 'BE', 'NL', false, $backend, '4895' );
+
+		$this->assertTrue( $mapped['has_v4_equivalent'] );
+		$this->assertSame( 72, $mapped['source_row_id'] );
+		$this->assertSame( array( 'minimalAgeCheck' => '18+' ), $mapped['services'] );
+		$this->assertSame(
+			'',
+			Eligibility::check(
+				$this->signals(
+					array(
+						'origin' => 'BE',
+						'mapped' => $mapped,
+					)
+				)
+			)
+		);
+	}
+
+	/**
+	 * @testdox A saved "Shipment and return label" flag doesn't change the product, so the outbound label routes to V4.
+	 */
+	public function test_shipment_return_flag_routes_to_v4(): void {
+		$mapped = Eligibility::resolve_mapped( 'NL', 'NL', false, array( 'create_shipment_return_label' => 'yes' ), '3085' );
+
+		$this->assertTrue( $mapped['has_v4_equivalent'] );
+		$this->assertSame( 1, $mapped['source_row_id'] );
+		$this->assertSame( '', Eligibility::check( $this->signals( array( 'mapped' => $mapped ) ) ) );
 	}
 
 	/**

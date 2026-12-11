@@ -45,15 +45,13 @@ if ( ! defined( 'ABSPATH' ) ) {
  * also falls out here as a ShipmentType::LetterBox variant. A home delivery-day
  * selection (standard, evening or morning) is handled here; evening and morning
  * ride on a deliveryWindow service. A domestic NL pickup point ships as a
- * DeliveryLocation. Anything else is refused with an error on the order, except
- * the hand-offs Eligibility::stays_on_legacy() lists, which still run the legacy
- * pipeline until their V4 route is decided.
+ * DeliveryLocation. A return requested on the order is left out: the outbound
+ * label is made without a return part. Anything else is refused with an error on
+ * the order.
  *
  * Barcode note: labelconfirm issues the barcode and returns it with the label.
- * Only an order handed to the legacy pipeline prefetches its barcodes first.
  *
- * Extends Order\Base to reuse put/merge helpers and the legacy pipeline for the
- * fallback, mirroring Legacy\Label_Service.
+ * Extends Order\Base to reuse its put/merge helpers.
  *
  * The PSR-3 logger is required, not optional, exactly as in V4\Timeframe\Service
  * and V4\Pickup_Location\Service: it is where a failed label call's real cause
@@ -143,8 +141,7 @@ class Service extends Order_Base implements Label_Service_Interface {
 	 * Create a shipping label and return the normalized label record.
 	 *
 	 * Routes every order V4 handles to the V4 SDK. An order V4 cannot label is
-	 * refused with an error on the order before any request, except the hand-offs
-	 * Eligibility::stays_on_legacy() lists, which still run the legacy pipeline.
+	 * refused with an error on the order before any request.
 	 *
 	 * @param array $post_data Context needed to build and send the label request.
 	 *
@@ -156,14 +153,12 @@ class Service extends Order_Base implements Label_Service_Interface {
 	public function create( array $post_data ): array {
 		$this->issued_barcodes = array();
 
-		// Shipping\Item_Info reads both keys; V4 issues the barcode itself, and
-		// create_legacy_label() prefetches one when the order goes to legacy.
+		// Shipping\Item_Info reads both keys; V4 issues the barcode itself.
 		$post_data += array(
 			'main_barcode' => '',
 			'barcodes'     => array(),
 		);
 
-		// Label in the box is dropped on V4, including for an order handed to legacy.
 		$post_data['label_in_the_box'] = false;
 
 		$item_info = new Shipping\Item_Info( $post_data );
@@ -172,10 +167,6 @@ class Service extends Order_Base implements Label_Service_Interface {
 		$reason = Eligibility::check( $signals );
 
 		if ( '' !== $reason ) {
-			if ( Eligibility::stays_on_legacy( $reason ) ) {
-				return $this->create_legacy_label( $post_data );
-			}
-
 			throw new \Exception( esc_html( $this->refusal_message( $reason, $signals ) ) );
 		}
 
@@ -299,6 +290,20 @@ class Service extends Order_Base implements Label_Service_Interface {
 			case Eligibility::REASON_DELIVERY_CODE_WITH_MORNING:
 				return __( 'PostNL doesn\'t combine a delivery code with morning delivery. Remove one of them and create the label again.', 'postnl-for-woocommerce' );
 
+			case Eligibility::REASON_PICKUP_ABROAD:
+				return sprintf(
+					/* translators: %s: destination country code. */
+					__( 'The customer chose a PostNL pickup point, but this order ships to %s. PostNL only delivers to pickup points in the Netherlands and Belgium, so no label was created.', 'postnl-for-woocommerce' ),
+					(string) ( $signals['country'] ?? '' )
+				);
+
+			case Eligibility::REASON_BE_DELIVERY_WINDOW:
+				return sprintf(
+					/* translators: %s: "evening" or "morning". */
+					__( 'The customer chose %s delivery, which PostNL doesn\'t offer within Belgium, so no label was created.', 'postnl-for-woocommerce' ),
+					$window
+				);
+
 			case Eligibility::REASON_NO_PRODUCT:
 			default:
 				$options = array_map(
@@ -319,29 +324,7 @@ class Service extends Order_Base implements Label_Service_Interface {
 	}
 
 	/**
-	 * Run the legacy pipeline, prefetching the barcodes it needs when none were passed.
-	 *
-	 * @param array $post_data Label post data.
-	 * @return array
-	 *
-	 * @throws \Exception If a barcode request or the legacy label call fails.
-	 *
-	 * @since 6.0.0
-	 */
-	protected function create_legacy_label( array $post_data ): array {
-		$post_data['label_in_the_box'] = false;
-
-		if ( empty( $post_data['main_barcode'] ) ) {
-			$post_data             = $this->prefetch_label_barcodes( $post_data );
-			$this->issued_barcodes = $post_data['barcodes'];
-		}
-
-		return $this->create_label_pipeline( $post_data );
-	}
-
-	/**
-	 * Barcodes of the last create() call, one per collo: the ones V4 issued, or the
-	 * ones prefetched for an order handed to legacy.
+	 * Barcodes V4 issued on the last create() call, one per collo.
 	 *
 	 * The label records alone cannot give these back, since a multi-collo merge
 	 * keeps only the first collo's barcode.
@@ -505,24 +488,11 @@ class Service extends Order_Base implements Label_Service_Interface {
 			(string) ( $item_info->receiver['state'] ?? '' )
 		);
 
-		$has_return = ! empty( $item_info->shipment['return_barcode'] )
-			|| ! empty( $item_info->shipment['shipping_return_barcode'] )
-			|| ! empty( $item_info->shipment['return_options'] )
-			// create_return_label is left out: it asks for label in the box, which V4 drops.
-			|| 'yes' === ( $backend_raw['create_shipment_return_label'] ?? '' )
-			// The return barcodes are only requested on the legacy path, so an order
-			// that would get one has to go there. needs_return_barcode() is false here
-			// because label in the box is dropped, so a BE store with no return setting
-			// no longer counts.
-			|| $this->needs_return_barcode( $post_data, $item_info )
-			|| $this->needs_shipping_return_barcode( $item_info );
-
 		return array(
 			'num_labels'      => (int) ( $item_info->backend_data['num_labels'] ?? 1 ),
 			'is_delivery_day' => $item_info->is_delivery_day(),
 			'is_pickup'       => $item_info->is_pickup_points(),
 			'pickup_id'       => $this->resolve_pickup_location_id( $post_data ),
-			'has_return'      => $has_return,
 			'delivery_window' => $this->resolve_delivery_window( $item_info ),
 			'has_contact'     => '' !== trim( ( $item_info->shipment['email'] ?? '' ) . ( $item_info->shipment['phone'] ?? '' ) ),
 			'origin'          => $origin,

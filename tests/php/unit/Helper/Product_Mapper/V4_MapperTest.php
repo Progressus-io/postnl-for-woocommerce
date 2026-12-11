@@ -21,8 +21,8 @@ use PostNLWooCommerce\Tests\UnitTestCase;
  *
  * Coverage:
  *  - Total row count = 89 (from provider data and from runtime calls)
- *  - has_v4_equivalent true  count = 88 (provider + runtime)
- *  - has_v4_equivalent false count = 3 (provider + runtime)
+ *  - has_v4_equivalent true  count = 89 (provider + runtime)
+ *  - has_v4_equivalent false count = 2 (provider + runtime)
  *  - All v4_mapped rows: expected shipmentType / services / deliveryLocation / internationalShipmentData
  *  - All legacy_only rows: reason = not_yet_available_in_v4
  *  - All needs_confirmation rows: reason = needs_confirmation
@@ -51,7 +51,7 @@ class V4_MapperTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox Provider expected data: has_v4_equivalent true count = 88
+	 * @testdox Provider expected data: has_v4_equivalent true count = 89
 	 */
 	public function test_provider_v4_equivalent_true_count(): void {
 		$count = 0;
@@ -60,11 +60,11 @@ class V4_MapperTest extends UnitTestCase {
 				$count++;
 			}
 		}
-		$this->assertSame( 88, $count, 'Exactly 88 rows must be marked has_v4_equivalent=true.' );
+		$this->assertSame( 89, $count, 'Exactly 89 rows must be marked has_v4_equivalent=true.' );
 	}
 
 	/**
-	 * @testdox Provider expected data: has_v4_equivalent false count = 3
+	 * @testdox Provider expected data: has_v4_equivalent false count = 2
 	 */
 	public function test_provider_v4_equivalent_false_count(): void {
 		$count = 0;
@@ -73,7 +73,7 @@ class V4_MapperTest extends UnitTestCase {
 				$count++;
 			}
 		}
-		$this->assertSame( 3, $count, 'Exactly 3 rows must be marked has_v4_equivalent=false.' );
+		$this->assertSame( 2, $count, 'Exactly 2 rows must be marked has_v4_equivalent=false.' );
 	}
 
 	// =========================================================================
@@ -81,7 +81,7 @@ class V4_MapperTest extends UnitTestCase {
 	// =========================================================================
 
 	/**
-	 * @testdox Runtime: V4_Mapper::has_v4_equivalent() returns true for exactly 88 provider inputs
+	 * @testdox Runtime: V4_Mapper::has_v4_equivalent() returns true for exactly 89 provider inputs
 	 */
 	public function test_runtime_v4_equivalent_true_count(): void {
 		$count = 0;
@@ -90,11 +90,11 @@ class V4_MapperTest extends UnitTestCase {
 				$count++;
 			}
 		}
-		$this->assertSame( 88, $count );
+		$this->assertSame( 89, $count );
 	}
 
 	/**
-	 * @testdox Runtime: V4_Mapper::has_v4_equivalent() returns false for exactly 3 provider inputs
+	 * @testdox Runtime: V4_Mapper::has_v4_equivalent() returns false for exactly 2 provider inputs
 	 */
 	public function test_runtime_v4_equivalent_false_count(): void {
 		$count = 0;
@@ -103,7 +103,7 @@ class V4_MapperTest extends UnitTestCase {
 				$count++;
 			}
 		}
-		$this->assertSame( 3, $count );
+		$this->assertSame( 2, $count );
 	}
 
 	// =========================================================================
@@ -224,6 +224,25 @@ class V4_MapperTest extends UnitTestCase {
 	public function test_matching_product_code_on_legacy_row_returns_legacy_result(): void {
 		$result = V4_Mapper::map(
 			array(
+				'origin'              => 'NL',
+				'destination'         => 'EU',
+				'flow'                => 'pickup_points',
+				'options'             => array(),
+				'legacy_product_code' => '4907',
+			)
+		);
+
+		$this->assertFalse( $result['has_v4_equivalent'] );
+		$this->assertSame( V4_Mapper::REASON_NEEDS_CONFIRMATION, $result['legacy_only_reason'] );
+		$this->assertSame( '4907', $result['legacy_product_code'] );
+	}
+
+	/**
+	 * @testdox BE to NL ID check (row 72) maps to V4 with only minimalAgeCheck 18+
+	 */
+	public function test_be_to_nl_id_check_maps_to_age_check_only(): void {
+		$result = V4_Mapper::map(
+			array(
 				'origin'              => 'BE',
 				'destination'         => 'NL',
 				'flow'                => 'delivery_day',
@@ -232,9 +251,9 @@ class V4_MapperTest extends UnitTestCase {
 			)
 		);
 
-		$this->assertFalse( $result['has_v4_equivalent'] );
-		$this->assertSame( V4_Mapper::REASON_NEEDS_CONFIRMATION, $result['legacy_only_reason'] );
+		$this->assertTrue( $result['has_v4_equivalent'] );
 		$this->assertSame( '4895', $result['legacy_product_code'] );
+		$this->assertSame( array( 'minimalAgeCheck' => '18+' ), $result['services'] );
 	}
 
 	/**
@@ -324,7 +343,7 @@ class V4_MapperTest extends UnitTestCase {
 	public function test_has_v4_equivalent_returns_false_for_needs_confirmation(): void {
 		$this->assertFalse(
 			V4_Mapper::has_v4_equivalent(
-				array( 'origin' => 'BE', 'destination' => 'NL', 'flow' => 'delivery_day', 'options' => array( 'id_check', 'only_home_address', 'signature_on_delivery' ) )
+				array( 'origin' => 'NL', 'destination' => 'ROW', 'flow' => 'pickup_points', 'options' => array() )
 			)
 		);
 	}
@@ -998,10 +1017,10 @@ class V4_MapperTest extends UnitTestCase {
 					array( 'origin' => 'BE', 'destination' => 'NL', 'flow' => 'delivery_day', 'options' => array( 'signature_on_delivery', 'only_home_address' ) ),
 					$v4( 71, '4894', 'parcel', array( 'deliveryConfirmation' => 'signature', 'statedAddressOnly' => true ) ),
 				),
-			'BE→NL/dd row 72: [id_check,signature_on_delivery,only_home_address] needs_confirmation'
+			'BE→NL/dd row 72: [id_check,signature_on_delivery,only_home_address]'
 				=> array(
 					array( 'origin' => 'BE', 'destination' => 'NL', 'flow' => 'delivery_day', 'options' => array( 'id_check', 'signature_on_delivery', 'only_home_address' ) ),
-					$leg( 72, '4895', $nc ),
+					$v4( 72, '4895', 'parcel', array( 'minimalAgeCheck' => '18+' ) ),
 				),
 			'BE→NL/dd row 73: [signature_on_delivery,only_home_address,return_no_answer]'
 				=> array(
@@ -1166,12 +1185,12 @@ class V4_MapperTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox Exactly the ten NL→NL id_check rows map to V4 with minimalAgeCheck 18+
+	 * @testdox Exactly the ten NL→NL id_check rows and the BE→NL row 72 map to V4 with minimalAgeCheck 18+
 	 *
 	 * Codes 3438 and 3443 were reclassified from needs_confirmation to V4 after a sandbox
 	 * probe confirmed labelconfirm accepts minimalAgeCheck 18+ alongside signature and an
 	 * insured value; the pickup codes 3571 and 3581 followed once the same check was
-	 * accepted on a DeliveryLocation. Pinning the exact set means promoting or dropping
+	 * accepted on a DeliveryLocation. BE→NL row 72 (4895) followed once production accepted it. Pinning the exact set means promoting or dropping
 	 * an ID Check row is a deliberate, visible test edit rather than a silent behaviour change.
 	 */
 	public function test_id_check_rows_emit_minimal_age_check(): void {
@@ -1188,6 +1207,6 @@ class V4_MapperTest extends UnitTestCase {
 			}
 		}
 
-		$this->assertCount( 10, $emitting, 'Exactly the ten NL→NL id_check rows must emit minimalAgeCheck.' );
+		$this->assertCount( 11, $emitting, 'Exactly the ten NL→NL id_check rows and BE→NL row 72 must emit minimalAgeCheck.' );
 	}
 }

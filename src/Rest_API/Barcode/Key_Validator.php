@@ -2,24 +2,24 @@
 /**
  * Class Rest_API\Barcode\Key_Validator file.
  *
- * Sends a minimal Barcode API request with a candidate API key to verify that
- * the key is accepted by PostNL. Used when a merchant enters a new API key in
- * the settings and we want to confirm it works before switching over to it.
- *
- * The call deliberately goes to the V1 Barcode endpoint with a plain apikey
- * header rather than through the PostNL SDK. It was written while the SDK was
- * a dev-only dependency stripped from the release build; the SDK now ships
- * with the plugin, but a plain request keeps this check independent of the
- * SDK client wiring and of the V4 flow flags, and it runs on every settings save.
+ * Requests one barcode from the V4 Barcode API (POST /shipment/delivery/v4/barcode)
+ * with a candidate API key to verify that PostNL accepts it. Used when a merchant
+ * enters an API key in the settings, before the plugin starts using it.
  *
  * @package PostNLWooCommerce\Rest_API\Barcode
  */
 
 namespace PostNLWooCommerce\Rest_API\Barcode;
 
+use Postnl\Sdk\Client\PostnlClientInterface;
+use Postnl\Sdk\Exception\Auth\AuthExceptionInterface;
+use Postnl\Sdk\Exception\Client\ClientErrorExceptionInterface;
+use Postnl\Sdk\Exception\Retry\RetryableExceptionInterface;
+use Postnl\Sdk\Service\Barcode\Response\BarcodesResponseInterface;
+use Postnl\Sdk\Service\Barcode\V4\Request\BarcodeRequest;
 use PostNLWooCommerce\Main;
-use PostNLWooCommerce\Shipping_Method\Settings;
-use PostNLWooCommerce\Utils;
+use PostNLWooCommerce\Rest_API\SDK\Client_Factory;
+use PostNLWooCommerce\Rest_API\SDK\Logger_Adapter;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -42,11 +42,11 @@ class Key_Validator {
 	const REASON_REJECTED    = 'rejected';
 
 	/**
-	 * Validate an API key by calling the PostNL Barcode endpoint.
+	 * Validate an API key by requesting one barcode from the V4 Barcode API.
 	 *
-	 * The environment is taken from the caller rather than the stored setting so
-	 * that a key entered while switching environments is validated against the
-	 * host it will actually be used on.
+	 * The environment and the customer details are taken from the caller rather
+	 * than the stored settings, so a key entered together with new customer details,
+	 * or while switching environments, is checked against what it will be used with.
 	 *
 	 * @param string $api_key       The API key to test.
 	 * @param string $customer_code Customer code from settings.
@@ -65,97 +65,154 @@ class Key_Validator {
 		$customer_num  = trim( (string) $customer_num );
 
 		if ( '' === $customer_code || '' === $customer_num ) {
-			return self::error( self::REASON_MISSING );
+			return static::error( self::REASON_MISSING );
 		}
 
 		if ( '' === $api_key ) {
-			return self::error( self::REASON_INVALID );
+			return static::error( self::REASON_INVALID );
 		}
 
-		$base     = $is_sandbox ? POSTNL_WC_SANDBOX_API_URL : POSTNL_WC_PROD_API_URL;
-		$endpoint = $base . '/shipment/v1_1/barcode';
-		$range    = Utils::get_barcode_range( '3S', '' );
+		try {
+			$response = static::client( $api_key, $customer_code, $customer_num, (bool) $is_sandbox )
+				->barcodes()
+				->generateBarcodes(
+					new BarcodeRequest(
+						customerNumber: $customer_num,
+						customerCode: $customer_code,
+						serieStart: '000000000',
+						serieEnd: '999999999',
+						numberOfBarcodes: 1
+					)
+				);
 
-		$url = add_query_arg(
-			array(
-				'Type'           => '3S',
-				'Serie'          => '000000000-999999999',
-				'CustomerCode'   => $customer_code,
-				'CustomerNumber' => $customer_num,
-				'Range'          => $range,
-			),
-			$endpoint
-		);
-
-		$response = wp_remote_get(
-			$url,
-			array(
-				'timeout' => 15,
-				'headers' => array(
-					'apikey'       => $api_key,
-					'NewKey'       => Settings::get_instance()->get_new_key_header_value(),
-					'accept'       => 'application/json',
-					'Content-Type' => 'application/json',
-					'SourceSystem' => '35',
-				),
-			)
-		);
-
-		$logger = Main::get_logger();
-		if ( $logger ) {
-			$logger->write( 'PostNL new API key validation request (V1 barcode).' );
+			$reason = self::classify_response( $response );
+		} catch ( \Throwable $e ) {
+			$reason = self::classify_exception( $e );
 		}
 
-		$reason = self::classify( $response );
-
-		return self::REASON_VALID === $reason ? true : self::error( $reason );
+		return self::REASON_VALID === $reason ? true : static::error( $reason );
 	}
 
 	/**
-	 * Classify a Barcode API response into a reason.
+	 * Build the SDK client the check runs on.
 	 *
-	 * The HTTP status code decides first; the body is consulted only to tell a
-	 * genuine rejection (a fault or Errors payload returned on a 2xx) apart from
-	 * a real barcode. Reading the body first is what made a 429 or 503 carrying
-	 * an Apigee fault look like a bad key, so status wins here.
+	 * Client_Factory reads the customer details from the object it is given, so the
+	 * check is handed the values under test instead of the stored settings. The
+	 * request and response go to the PostNL log through the SDK logger.
 	 *
-	 * @param array|\WP_Error $response Result of wp_remote_get().
+	 * @param string $api_key       The API key to test.
+	 * @param string $customer_code Customer code to send.
+	 * @param string $customer_num  Customer number to send.
+	 * @param bool   $is_sandbox    Whether to target the sandbox environment.
+	 *
+	 * @return PostnlClientInterface
+	 */
+	protected static function client(
+		#[\SensitiveParameter]
+		string $api_key,
+		string $customer_code,
+		string $customer_num,
+		bool $is_sandbox
+	): PostnlClientInterface {
+		$credentials = new class( $customer_code, $customer_num ) {
+
+			/**
+			 * Customer code under test.
+			 *
+			 * @var string
+			 */
+			private $customer_code;
+
+			/**
+			 * Customer number under test.
+			 *
+			 * @var string
+			 */
+			private $customer_num;
+
+			/**
+			 * Store the customer details.
+			 *
+			 * @param string $customer_code Customer code.
+			 * @param string $customer_num  Customer number.
+			 */
+			public function __construct( string $customer_code, string $customer_num ) {
+				$this->customer_code = $customer_code;
+				$this->customer_num  = $customer_num;
+			}
+
+			/**
+			 * Customer code under test.
+			 *
+			 * @return string
+			 */
+			public function get_customer_code() {
+				return $this->customer_code;
+			}
+
+			/**
+			 * Customer number under test.
+			 *
+			 * @return string
+			 */
+			public function get_customer_num() {
+				return $this->customer_num;
+			}
+		};
+
+		$factory = new Client_Factory( $credentials, new Logger_Adapter( Main::get_logger() ) );
+
+		return $factory->build( $api_key, $is_sandbox );
+	}
+
+	/**
+	 * Classify a successful Barcode API response.
+	 *
+	 * A response without a barcode means PostNL never minted one, so there is no
+	 * proof the key works: that reads as "could not check", not as a bad key.
+	 *
+	 * @param BarcodesResponseInterface $response SDK barcode response.
 	 *
 	 * @return string One of the REASON_* slugs.
 	 */
-	protected static function classify( $response ) {
-		if ( is_wp_error( $response ) ) {
-			return self::REASON_UNREACHABLE;
+	protected static function classify_response( BarcodesResponseInterface $response ) {
+		foreach ( $response->barcodes()->all() as $barcode ) {
+			if ( '' !== trim( $barcode->get() ) ) {
+				return self::REASON_VALID;
+			}
 		}
 
-		$code = (int) wp_remote_retrieve_response_code( $response );
-		$data = json_decode( wp_remote_retrieve_body( $response ), true );
+		return self::REASON_UNREACHABLE;
+	}
 
-		if ( 401 === $code || 403 === $code ) {
+	/**
+	 * Classify a failed Barcode API call.
+	 *
+	 * The order matters, because the SDK marks a 401 and a 429 as client errors too:
+	 * an authentication failure is a bad key, anything retryable (rate limit, timeout,
+	 * server error, transport failure) is an outage, and any other 4xx means PostNL
+	 * understood the request and refused it, most often because the customer details
+	 * do not go with this key. Anything else, such as a response the SDK could not
+	 * read, gave no verdict on the key.
+	 *
+	 * @param \Throwable $e Exception thrown by the SDK call.
+	 *
+	 * @return string One of the REASON_* slugs.
+	 */
+	protected static function classify_exception( \Throwable $e ) {
+		if ( $e instanceof AuthExceptionInterface ) {
 			return self::REASON_INVALID;
 		}
 
-		if ( $code >= 200 && $code < 300 ) {
-			if ( is_array( $data ) && ( ! empty( $data['fault'] ) || ! empty( $data['Errors'] ) || ! empty( $data['Error'] ) ) ) {
-				return self::REASON_INVALID;
-			}
-
-			if ( is_array( $data ) && isset( $data['Barcode'] ) ) {
-				return self::REASON_VALID;
-			}
-
-			// A 2xx with no barcode means PostNL never actually minted one, so we
-			// have no proof the key works — treat it as "could not check", not bad.
+		if ( $e instanceof RetryableExceptionInterface ) {
 			return self::REASON_UNREACHABLE;
 		}
 
-		if ( 429 === $code || $code >= 500 ) {
-			return self::REASON_UNREACHABLE;
+		if ( $e instanceof ClientErrorExceptionInterface ) {
+			return self::REASON_REJECTED;
 		}
 
-		// Any other 4xx: PostNL understood the request and refused it, most often
-		// because the Customer Code or Number does not go with this key.
-		return self::REASON_REJECTED;
+		return self::REASON_UNREACHABLE;
 	}
 
 	/**

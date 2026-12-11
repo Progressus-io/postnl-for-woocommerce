@@ -86,20 +86,7 @@ class Settings extends \WC_Settings_API {
 				'default'     => 'production',
 				'placeholder' => '',
 			),
-			// Legacy production key. Renamed to "Old API Key" and only rendered when
-			// a value is already stored (see the gating in get_setting_fields()); a
-			// fresh install shows the "API Key" field alone. Kept read-only so
-			// merchants enter their key in the new field ahead of the API migration.
-			'api_keys'                        => array(
-				'title'             => esc_html__( 'Old API Key', 'postnl-for-woocommerce' ),
-				'type'              => 'text',
-				'description'       => esc_html__( 'The key you were using before. It is locked because new keys go in the field below.', 'postnl-for-woocommerce' ),
-				'desc_tip'          => false,
-				'default'           => '',
-				'placeholder'       => '',
-				'custom_attributes' => array( 'readonly' => 'readonly' ),
-			),
-			'api_keys_new'                    => array(
+			'api_keys_new'                  => array(
 				'title'       => esc_html__( 'API Key', 'postnl-for-woocommerce' ),
 				'type'        => 'text',
 				'description' => esc_html__( 'Enter your PostNL API key here. You can get it from the Self Service module on the PostNL Business Portal.', 'postnl-for-woocommerce' ),
@@ -110,15 +97,6 @@ class Settings extends \WC_Settings_API {
 			'api_keys_new_status'             => array(
 				'type'        => 'postnl_new_key_status',
 				'environment' => 'production',
-			),
-			'api_keys_sandbox'                => array(
-				'title'             => esc_html__( 'Old Sandbox API Key', 'postnl-for-woocommerce' ),
-				'type'              => 'text',
-				'description'       => esc_html__( 'The sandbox key you were using before. It is locked because new keys go in the field below.', 'postnl-for-woocommerce' ),
-				'desc_tip'          => false,
-				'default'           => '',
-				'placeholder'       => '',
-				'custom_attributes' => array( 'readonly' => 'readonly' ),
 			),
 			'api_keys_sandbox_new'            => array(
 				'title'       => esc_html__( 'Sandbox API Key', 'postnl-for-woocommerce' ),
@@ -518,29 +496,10 @@ class Settings extends \WC_Settings_API {
 
 			// Shipping Outside Europe Settings.
 			'shipping_outside_eu_title'       => array(
-				'title'       => esc_html__( 'Shipping Outside Europe Settings', 'postnl-for-woocommerce' ),
-				'type'        => 'title',
-				'description' => esc_html__( 'Please insert your Parcels non-EU credentials.', 'postnl-for-woocommerce' ),
+				'title' => esc_html__( 'Shipping Outside Europe Settings', 'postnl-for-woocommerce' ),
+				'type'  => 'title',
 			),
-			'globalpack_barcode_type'         => array(
-				'title'             => esc_html__( 'Parcels non-EU Barcode Type', 'postnl-for-woocommerce' ),
-				'type'              => 'text',
-				'description'       => '',
-				'desc_tip'          => true,
-				'default'           => '',
-				'placeholder'       => esc_html__( 'CD', 'postnl-for-woocommerce' ),
-				'custom_attributes' => array( 'maxlength' => '10' ),
-			),
-			'globalpack_customer_code'        => array(
-				'title'             => esc_html__( 'Parcels non-EU Customer Code', 'postnl-for-woocommerce' ),
-				'type'              => 'text',
-				'description'       => '',
-				'desc_tip'          => true,
-				'default'           => '',
-				'placeholder'       => esc_html__( '1234', 'postnl-for-woocommerce' ),
-				'custom_attributes' => array( 'maxlength' => '10' ),
-			),
-			'hs_tariff_code'                  => array(
+			'hs_tariff_code'                => array(
 				'title'       => esc_html__( 'Default HS Tariff Code', 'postnl-for-woocommerce' ),
 				'type'        => 'text',
 				'description' => esc_html__( 'The HS tariff code is used by customs to classify goods. The HS tariff code can be found on the website of the Dutch Chamber of Commerce.', 'postnl-for-woocommerce' ),
@@ -750,19 +709,6 @@ class Settings extends \WC_Settings_API {
 
 		);
 
-		// The legacy key fields are shown only when a key is already stored: a
-		// fresh install enters its key in the new "API Key" field alone. The
-		// decision is made on the saved value (not the posted one) so a failed
-		// save does not make the field flicker in and out. Reading the raw option
-		// directly avoids recursing through get_country_option()/filter_setting_fields().
-		if ( '' === trim( (string) $this->get_option( 'api_keys' ) ) ) {
-			unset( $fields['api_keys'] );
-		}
-
-		if ( '' === trim( (string) $this->get_option( 'api_keys_sandbox' ) ) ) {
-			unset( $fields['api_keys_sandbox'] );
-		}
-
 		return $fields;
 	}
 
@@ -857,21 +803,27 @@ class Settings extends \WC_Settings_API {
 	}
 
 	/**
-	 * Get API Key from the settings.
+	 * Get the old production API key stored before its field was removed.
+	 *
+	 * Read from the stored settings directly: get_country_option() only returns
+	 * values for fields still in the form.
 	 *
 	 * @return String
 	 */
 	public function get_api_key() {
-		return $this->get_country_option( 'api_keys', '' );
+		return (string) $this->get_option( 'api_keys', '' );
 	}
 
 	/**
-	 * Get sandbox API Key from the settings.
+	 * Get the old sandbox API key stored before its field was removed.
+	 *
+	 * Read from the stored settings directly: get_country_option() only returns
+	 * values for fields still in the form.
 	 *
 	 * @return String
 	 */
 	public function get_api_key_sandbox() {
-		return $this->get_country_option( 'api_keys_sandbox', '' );
+		return (string) $this->get_option( 'api_keys_sandbox', '' );
 	}
 
 	/**
@@ -916,7 +868,18 @@ class Settings extends \WC_Settings_API {
 	 * @return string
 	 */
 	public function get_original_api_key() {
-		return $this->is_sandbox()
+		return $this->get_original_api_key_for( null );
+	}
+
+	/**
+	 * The original (pre-migration) API key for a given environment.
+	 *
+	 * @param bool|null $is_sandbox Environment to read, or null for the current one.
+	 *
+	 * @return string
+	 */
+	public function get_original_api_key_for( $is_sandbox ) {
+		return $this->resolve_is_sandbox( $is_sandbox )
 			? trim( (string) $this->get_api_key_sandbox() )
 			: trim( (string) $this->get_api_key() );
 	}
@@ -956,6 +919,9 @@ class Settings extends \WC_Settings_API {
 	 * handler) can check the freshly-entered key without relying on the
 	 * settings object's in-memory cache being up to date.
 	 *
+	 * A key that matches the old key never counts as validated: PostNL requires a
+	 * new key, so it keeps the banner up and the "Same as old key" status.
+	 *
 	 * @param string    $key        Candidate key value.
 	 * @param bool|null $is_sandbox Environment to check, or null for the current one.
 	 *
@@ -963,7 +929,7 @@ class Settings extends \WC_Settings_API {
 	 */
 	public function is_api_key_new_validated_value( $key, $is_sandbox = null ) {
 		$key = trim( (string) $key );
-		if ( '' === $key ) {
+		if ( '' === $key || $key === $this->get_original_api_key_for( $is_sandbox ) ) {
 			return false;
 		}
 
@@ -1008,7 +974,7 @@ class Settings extends \WC_Settings_API {
 	/**
 	 * Return the API key the plugin should actually send to PostNL for the
 	 * current environment. Falls back to the original key whenever the new
-	 * key is empty, identical, or has not been validated.
+	 * key is empty or has not been validated.
 	 *
 	 * @return string
 	 */
@@ -1017,10 +983,6 @@ class Settings extends \WC_Settings_API {
 		$new_key  = $this->get_api_key_new();
 
 		if ( '' === $new_key ) {
-			return $original;
-		}
-
-		if ( $new_key === $original ) {
 			return $original;
 		}
 
@@ -1954,24 +1916,6 @@ class Settings extends \WC_Settings_API {
 		$dropoff_days   = $this->get_dropoff_days();
 
 		return array_diff( $completed_days, $dropoff_days );
-	}
-
-	/**
-	 * Get globalpack type barcode from the settings.
-	 *
-	 * @return String
-	 */
-	public function get_globalpack_barcode_type() {
-		return $this->get_country_option( 'globalpack_barcode_type', '' );
-	}
-
-	/**
-	 * Get globalpack customer code from the settings.
-	 *
-	 * @return String
-	 */
-	public function get_globalpack_customer_code() {
-		return $this->get_country_option( 'globalpack_customer_code', '' );
 	}
 
 	/**

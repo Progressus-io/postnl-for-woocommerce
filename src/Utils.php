@@ -608,7 +608,7 @@ class Utils {
 		);
 
 		// Bulk "Change shipping options" stores the settings tokens as-is, including these base product markers.
-		$non_features = array( 'create_return_label', '', 'standard_shipment', 'standard_belgium', 'eu_parcel', 'parcel_non_eu' );
+		$non_features = array( 'create_return_label', 'create_shipment_return_label', '', 'standard_shipment', 'standard_belgium', 'eu_parcel', 'parcel_non_eu' );
 
 		return array_diff_key( $selected_features, array_flip( $non_features ) );
 	}

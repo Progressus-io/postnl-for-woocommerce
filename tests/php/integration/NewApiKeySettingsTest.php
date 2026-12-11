@@ -152,4 +152,41 @@ class NewApiKeySettingsTest extends IntegrationTestCase {
 		$this->assertSame( 'OLDKEY-123', Settings::get_instance()->get_api_key() );
 		$this->assertSame( 'OLDSANDBOX-123', Settings::get_instance()->get_api_key_sandbox() );
 	}
+
+	/**
+	 * A key equal to the old key is not a new key: saving it clears any validated
+	 * state, even one stored before this rule, and the status reads "Same as old key".
+	 *
+	 * @testdox Saving the old key as the API key leaves it unvalidated with the Same as old key status.
+	 */
+	public function test_saving_the_old_key_shows_same_as_old_key(): void {
+		update_option(
+			'woocommerce_postnl_settings',
+			array(
+				'environment_mode' => 'production',
+				'api_keys'         => 'OLDKEY-123',
+			)
+		);
+		update_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION, hash( 'sha256', 'OLDKEY-123' ) );
+		Settings::get_instance()->init_settings();
+
+		$this->assertFalse(
+			Settings::get_instance()->is_api_key_new_validated_value( 'OLDKEY-123', false ),
+			'A stored hash for the old key must not count as validated.'
+		);
+
+		$_POST['woocommerce_postnl_environment_mode'] = 'production';
+		$_POST['woocommerce_postnl_api_keys_new']     = 'OLDKEY-123';
+
+		( new PostNL() )->process_admin_options();
+
+		$settings = Settings::get_instance();
+		$status   = $settings->get_new_key_status( false );
+
+		$this->assertSame( '', (string) get_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION, '' ), 'The save clears the validated hash.' );
+		$this->assertFalse( $settings->is_api_key_new_validated() );
+		$this->assertSame( 'Same', $status['header'] );
+		$this->assertSame( 'Same as old key', $status['label'] );
+		$this->assertNotSame( '#008a20', $status['color'], 'A same-as-old key must not show green.' );
+	}
 }

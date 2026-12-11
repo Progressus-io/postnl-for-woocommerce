@@ -105,7 +105,7 @@ class PostNL extends \WC_Shipping_Flat_Rate {
 
 		$new_key = trim( (string) $this->get_option( $new_field ) );
 
-		if ( '' === $new_key ) {
+		if ( '' === $new_key || $new_key === $settings->get_original_api_key_for( $is_sandbox ) ) {
 			$settings->set_api_key_new_validated( false, null, $is_sandbox );
 			$settings->set_new_key_status_reason( '', $is_sandbox );
 			return;

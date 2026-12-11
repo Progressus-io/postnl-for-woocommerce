@@ -868,7 +868,18 @@ class Settings extends \WC_Settings_API {
 	 * @return string
 	 */
 	public function get_original_api_key() {
-		return $this->is_sandbox()
+		return $this->get_original_api_key_for( null );
+	}
+
+	/**
+	 * The original (pre-migration) API key for a given environment.
+	 *
+	 * @param bool|null $is_sandbox Environment to read, or null for the current one.
+	 *
+	 * @return string
+	 */
+	public function get_original_api_key_for( $is_sandbox ) {
+		return $this->resolve_is_sandbox( $is_sandbox )
 			? trim( (string) $this->get_api_key_sandbox() )
 			: trim( (string) $this->get_api_key() );
 	}
@@ -908,6 +919,9 @@ class Settings extends \WC_Settings_API {
 	 * handler) can check the freshly-entered key without relying on the
 	 * settings object's in-memory cache being up to date.
 	 *
+	 * A key that matches the old key never counts as validated: PostNL requires a
+	 * new key, so it keeps the banner up and the "Same as old key" status.
+	 *
 	 * @param string    $key        Candidate key value.
 	 * @param bool|null $is_sandbox Environment to check, or null for the current one.
 	 *
@@ -915,7 +929,7 @@ class Settings extends \WC_Settings_API {
 	 */
 	public function is_api_key_new_validated_value( $key, $is_sandbox = null ) {
 		$key = trim( (string) $key );
-		if ( '' === $key ) {
+		if ( '' === $key || $key === $this->get_original_api_key_for( $is_sandbox ) ) {
 			return false;
 		}
 
@@ -1104,9 +1118,8 @@ class Settings extends \WC_Settings_API {
 	 * Map a new-key state to the status row's colour, label, one-line summary and
 	 * "what to do next" paragraph. Pure: every input is passed in, so the settings
 	 * render path and the on-blur endpoint produce identical copy for the same
-	 * state and cannot drift. The row follows the key's own state: a validated key
-	 * is green even when it matches the old key, which the header still reports
-	 * as "Same" for PostNL's adoption count.
+	 * state and cannot drift. The label and colour follow the same header value
+	 * the API calls send, so the screen and PostNL's adoption count agree.
 	 *
 	 * @param string $new_key    The entered new key.
 	 * @param string $original   The original (pre-migration) key; '' on a fresh install.
@@ -1126,15 +1139,7 @@ class Settings extends \WC_Settings_API {
 		$link    = $this->self_service_link();
 		$has_old = '' !== trim( (string) $original );
 
-		if ( '' === trim( (string) $new_key ) ) {
-			$state = 'No';
-		} elseif ( $validated ) {
-			$state = 'Yes';
-		} else {
-			$state = 'Entered';
-		}
-
-		switch ( $state ) {
+		switch ( $header ) {
 			case 'Yes':
 				if ( ! $saved ) {
 					return array(
@@ -1152,6 +1157,16 @@ class Settings extends \WC_Settings_API {
 					'color'       => '#008a20',
 					'summary'     => __( 'Your API key is working and will be used for the new PostNL APIs.', 'postnl-for-woocommerce' ),
 					'description' => '',
+				);
+
+			case 'Same':
+				return array(
+					'header'      => $header,
+					'label'       => __( 'Same as old key', 'postnl-for-woocommerce' ),
+					'color'       => '#dba617',
+					'summary'     => __( 'This is the key you already had, not a new one.', 'postnl-for-woocommerce' ),
+					// translators: %s is a link to the PostNL Business Portal Self Service module.
+					'description' => sprintf( __( 'You need a separate key. Request one from the %s, then paste it into the field above.', 'postnl-for-woocommerce' ), $link ),
 				);
 
 			case 'Entered':

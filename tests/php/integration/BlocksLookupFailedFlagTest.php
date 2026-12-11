@@ -14,11 +14,17 @@ namespace PostNLWooCommerce\Tests\Integration;
 use PostNLWooCommerce\Checkout_Blocks\Extend_Block_Core;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
+use PostNLWooCommerce\Tests\Support\Failing_Http_Client;
+use PostNLWooCommerce\Tests\Support\Fake_V4_Transport;
+use PostNLWooCommerce\Tests\Support\Validated_Api_Key;
 
 /**
  * Covers the failure and empty-result responses of handle_set_checkout_post_data().
  */
 class BlocksLookupFailedFlagTest extends IntegrationTestCase {
+
+	use Fake_V4_Transport;
+	use Validated_Api_Key;
 
 	/**
 	 * Backup of the settings singleton's loaded option array.
@@ -49,7 +55,7 @@ class BlocksLookupFailedFlagTest extends IntegrationTestCase {
 	private $orig_post = array();
 
 	/**
-	 * Set up an NL store on the legacy transport with address validation off.
+	 * Set up an NL store with a validated API key and address validation off.
 	 */
 	protected function setUp(): void {
 		parent::setUp();
@@ -57,7 +63,7 @@ class BlocksLookupFailedFlagTest extends IntegrationTestCase {
 		$this->orig_country = get_option( 'woocommerce_default_country' );
 		update_option( 'woocommerce_default_country', 'NL' );
 
-		// The legacy request validates the store address before it sends anything.
+		// The request validates the store address before it sends anything.
 		$store_address = array(
 			'woocommerce_store_address'  => 'Prinses Beatrixlaan 23',
 			'woocommerce_store_city'     => 'Den Haag',
@@ -74,14 +80,20 @@ class BlocksLookupFailedFlagTest extends IntegrationTestCase {
 
 		$settings            = Settings::get_instance();
 		$this->orig_settings = $settings->settings;
-		// No new API key keeps every flow on the legacy transport, whose requests go
-		// through the WordPress HTTP API and can be answered by pre_http_request.
-		$settings->settings['api_keys_new']         = '';
-		$settings->settings['api_keys_sandbox_new'] = '';
-		$settings->settings['validate_nl_address']  = 'no';
-		// The legacy request also validates these before it sends anything.
+		// A validated API key sends both lookups to V4, whose transport the tests fake.
+		$this->set_validated_api_key( 'test-v4-key' );
+		$settings->settings['environment_mode']    = 'sandbox';
+		$settings->settings['customer_code']       = 'DEVC';
+		$settings->settings['customer_num']        = '11223344';
+		$settings->settings['validate_nl_address'] = 'no';
+		// The request also validates these before it sends anything.
 		$settings->settings['cut_off_time'] = '18:00';
 		$settings->settings['transit_time'] = '1';
+
+		// The V4 timeframe lookup sends nothing when no drop-off day is enabled.
+		foreach ( array( 'mon', 'tue', 'wed', 'thu', 'fri' ) as $day ) {
+			$settings->settings[ 'dropoff_day_' . $day ] = 'yes';
+		}
 
 		$this->orig_post = $_POST;
 
@@ -93,7 +105,8 @@ class BlocksLookupFailedFlagTest extends IntegrationTestCase {
 	 * Restore the global state changed in setUp() and by the handler.
 	 */
 	protected function tearDown(): void {
-		remove_all_filters( 'pre_http_request' );
+		$this->restore_v4_transport();
+		$this->clear_validated_api_key();
 		remove_filter( 'wp_doing_ajax', '__return_true' );
 		remove_filter( 'wp_die_ajax_handler', array( $this, 'get_die_handler' ) );
 
@@ -125,12 +138,7 @@ class BlocksLookupFailedFlagTest extends IntegrationTestCase {
 	 * @testdox A lookup that fails is answered with lookup_failed set and the container hidden.
 	 */
 	public function test_failed_lookup_is_flagged(): void {
-		add_filter(
-			'pre_http_request',
-			static function () {
-				return new \WP_Error( 'http_request_failed', 'cURL error 28: Operation timed out' );
-			}
-		);
+		$this->fake_v4_transport( new Failing_Http_Client() );
 
 		$response = $this->call_handler();
 
@@ -144,20 +152,7 @@ class BlocksLookupFailedFlagTest extends IntegrationTestCase {
 	 * @testdox A lookup that succeeds with no options is not flagged as failed.
 	 */
 	public function test_empty_result_is_not_flagged(): void {
-		add_filter(
-			'pre_http_request',
-			static function () {
-				return array(
-					'headers'  => array(),
-					'body'     => '{}',
-					'response' => array(
-						'code'    => 200,
-						'message' => 'OK',
-					),
-					'cookies'  => array(),
-				);
-			}
-		);
+		$this->fake_v4_transport( $this->empty_checkout_lookups() );
 
 		$response = $this->call_handler();
 
@@ -165,6 +160,22 @@ class BlocksLookupFailedFlagTest extends IntegrationTestCase {
 		$this->assertSame( 'No delivery or dropoff options available.', $response['data']['message'] );
 		$this->assertArrayNotHasKey( 'lookup_failed', $response['data'], 'An empty result is not a failure and must reset the retry budget.' );
 		$this->assertFalse( $response['data']['show_container'] );
+	}
+
+	/**
+	 * @testdox Without a validated API key the container is hidden and no lookup is sent.
+	 */
+	public function test_no_lookup_without_a_validated_key(): void {
+		$http = $this->empty_checkout_lookups();
+		$this->fake_v4_transport( $http );
+		$this->clear_validated_api_key();
+
+		$response = $this->call_handler();
+
+		$this->assertTrue( $response['success'] );
+		$this->assertFalse( $response['data']['show_container'] );
+		$this->assertArrayNotHasKey( 'lookup_failed', $response['data'] );
+		$this->assertSame( array(), $http->paths, 'No PostNL lookup may be sent.' );
 	}
 
 	/**

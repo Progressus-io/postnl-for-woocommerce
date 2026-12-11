@@ -2,8 +2,8 @@
 /**
  * Integration regression tests for the Legacy service recursion guard.
  *
- * Order\Base's public label methods (create_label(), maybe_create_letterbox(),
- * maybe_create_return_label()) now resolve their service through Service_Factory.
+ * Order\Base's public label methods (create_label(), maybe_create_return_label())
+ * resolve their service through Service_Factory.
  * The Legacy wrappers extend Order\Base and therefore inherit those same public
  * methods, so each wrapper's create() must call the protected *_pipeline()
  * variant instead.
@@ -31,8 +31,6 @@ declare( strict_types = 1 );
 
 namespace PostNLWooCommerce\Tests\Integration;
 
-use PostNLWooCommerce\Rest_API\Contracts\Label_Service_Interface;
-use PostNLWooCommerce\Rest_API\Contracts\Return_Label_Service_Interface;
 use PostNLWooCommerce\Rest_API\Legacy\Label_Service;
 use PostNLWooCommerce\Rest_API\Legacy\Letterbox_Service;
 use PostNLWooCommerce\Rest_API\Legacy\Return_Label_Service;
@@ -112,49 +110,16 @@ class ServiceFactoryRecursionTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Build a factory whose label flows resolve to inert stubs.
+	 * Build a factory whose label flows stop at once.
 	 *
-	 * Returned by the probes in place of a real factory so that a regressed
-	 * wrapper resolves to a stub that returns immediately, instead of building
-	 * another real wrapper and recursing into a fatal.
+	 * Returned by the probes in place of a real factory. Without a settings object
+	 * it has no validated API key, so a regressed wrapper gets the add-key error
+	 * instead of building another real wrapper and recursing into a fatal.
 	 *
 	 * @return Service_Factory
 	 */
 	private function inert_factory(): Service_Factory {
-		$label_stub = new class() implements Label_Service_Interface {
-			/**
-			 * @param array $post_data Post data.
-			 * @return array
-			 */
-			public function create( array $post_data ): array {
-				return array();
-			}
-		};
-
-		$return_stub = new class() implements Return_Label_Service_Interface {
-			/**
-			 * @param array $post_data Post data.
-			 * @return array
-			 */
-			public function create( array $post_data ): array {
-				return array();
-			}
-
-			/**
-			 * @param int $order_id Order ID.
-			 * @return array
-			 */
-			public function activate( int $order_id ): array {
-				return array();
-			}
-		};
-
-		$factory = new Service_Factory( null );
-		$factory->set_legacy_service( 'label', $label_stub );
-		$factory->set_legacy_service( 'letterbox', $label_stub );
-		$factory->set_legacy_service( 'return_label', $return_stub );
-
-		return $factory;
+		return new Service_Factory( null );
 	}
 
 	/**

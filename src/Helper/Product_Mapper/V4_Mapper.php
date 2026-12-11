@@ -23,8 +23,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  *       'legacy_product_code' => optional string,
  *   )
  *
- * Runtime outcomes: has_v4_equivalent = true (88 rows) or false (3 rows).
- * needs_confirmation rows behave as Legacy-only at runtime until promoted to v4_mapped.
+ * Runtime outcomes: has_v4_equivalent = true (89 rows) or false (2 rows).
+ * The needs_confirmation rows are the EU and ROW pickup point, which the label service refuses.
  *
  * Domestic NL id_check (18+) parcels 3438 and 3443 map to V4 via a bare minimalAgeCheck
  * service (plus insuredValue for 3443); every id_check combination collapses to that,
@@ -482,7 +482,8 @@ class V4_Mapper {
 								'statedAddressOnly'    => true,
 							)
 						),
-						'id_check+only_home_address+signature_on_delivery' => self::legacy_result( 72, '4895', $nc ),
+						// Production accepts the age check alone on this product and assigns 4895.
+						'id_check+only_home_address+signature_on_delivery' => self::v4_result( 72, '4895', 'parcel', array( 'minimalAgeCheck' => '18+' ) ),
 						'only_home_address+return_no_answer+signature_on_delivery' => self::v4_result(
 							73,
 							'4896',

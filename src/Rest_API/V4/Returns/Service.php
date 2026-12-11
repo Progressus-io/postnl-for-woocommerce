@@ -41,9 +41,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * is not implemented, and those orders fall back to the untouched legacy pipeline.
  * activate() is unchanged: it still calls the V1
  * /parcels/v1/shipment/activatereturn endpoint via the legacy service, since
- * that operation is not part of the return/generate migration. Because both
- * gates (a validated V4 key and the per-flow flag) default off, merging this
- * changes nothing for merchants.
+ * that operation is not part of the return/generate migration.
  *
  * Extends Order\Base to reuse the put/merge helpers and the legacy pipeline for
  * the fallback, mirroring Legacy\Return_Label_Service and V4\Label\Service.
@@ -80,7 +78,7 @@ class Service extends Order_Base implements Return_Label_Service_Interface {
 	 * The API key and the logger are both required rather than defaulted, matching
 	 * V4\Label\Service, V4\Timeframe\Service and V4\Pickup_Location\Service: the key
 	 * is resolved and validated by the caller that already decides whether V4 may run
-	 * at all (Service_Factory::has_v4_key()), so re-deriving it here would duplicate
+	 * at all (Service_Factory::has_validated_key()), so re-deriving it here would duplicate
 	 * that decision behind a fallback that silently sends an empty key; and a
 	 * defaulted NullLogger would let a caller wire the service up with logging
 	 * switched off — the exact gap this parameter closes.

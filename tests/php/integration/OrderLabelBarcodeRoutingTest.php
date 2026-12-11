@@ -5,7 +5,7 @@
  * A label routed to V4 gets its barcode from the label call, so save_meta_value()
  * must not request one first, and it stores one barcode per collo from the V4
  * service rather than the single barcode left on a merged multi-collo label.
- * A label on the legacy path still requests them up front.
+ * Without a validated API key the label stops before any request.
  */
 
 declare( strict_types = 1 );
@@ -22,8 +22,8 @@ use Postnl\Sdk\Service\ShipmentDelivery\Response\ShipmentDeliveryResponseInterfa
 use Postnl\Sdk\Service\ShipmentDelivery\Response\ShipmentDeliveryResponseItem;
 use Postnl\Sdk\Service\ShipmentDelivery\Response\ShipmentDeliveryResponseItemsCollection;
 use PostNLWooCommerce\Order\Base as Order_Base;
+use PostNLWooCommerce\Order\Bulk;
 use PostNLWooCommerce\Rest_API\Contracts\Barcode_Service_Interface;
-use PostNLWooCommerce\Rest_API\Contracts\Label_Service_Interface;
 use PostNLWooCommerce\Rest_API\SDK\Client_Factory;
 use PostNLWooCommerce\Rest_API\Service_Factory;
 use PostNLWooCommerce\Rest_API\V4\Label\Service as V4_Label_Service;
@@ -32,7 +32,7 @@ use PostNLWooCommerce\Tests\IntegrationTestCase;
 use Psr\Log\NullLogger;
 
 /**
- * Covers the V4 and legacy branches of the label save.
+ * Covers the barcode handling of the label save, with and without a validated API key.
  */
 class OrderLabelBarcodeRoutingTest extends IntegrationTestCase {
 
@@ -86,7 +86,6 @@ class OrderLabelBarcodeRoutingTest extends IntegrationTestCase {
 	 * Restore the store options and settings, and remove the fixtures.
 	 */
 	protected function tearDown(): void {
-		remove_all_filters( 'postnl_sdk_enable_label' );
 
 		foreach ( $this->orig_options as $option => $value ) {
 			update_option( $option, $value );
@@ -109,7 +108,6 @@ class OrderLabelBarcodeRoutingTest extends IntegrationTestCase {
 	 * @testdox A V4 label requests no barcode and stores every collo barcode the V4 service reports.
 	 */
 	public function test_v4_label_skips_the_barcode_request(): void {
-		add_filter( 'postnl_sdk_enable_label', '__return_true' );
 
 		$barcodes = new Counting_Barcode_Service();
 		$label    = new Recording_V4_Label_Service( array( '3SV4COLLO1', '3SV4COLLO2' ) );
@@ -130,7 +128,6 @@ class OrderLabelBarcodeRoutingTest extends IntegrationTestCase {
 	 * @testdox A V4 label harvests the barcode from the label when the service reports none.
 	 */
 	public function test_v4_label_falls_back_to_the_label_barcode(): void {
-		add_filter( 'postnl_sdk_enable_label', '__return_true' );
 
 		$barcodes = new Counting_Barcode_Service();
 		$handler  = $this->make_handler( $barcodes, new Recording_V4_Label_Service( array() ) );
@@ -145,7 +142,6 @@ class OrderLabelBarcodeRoutingTest extends IntegrationTestCase {
 	 * @testdox A V4 label service reused for the next order stores only that order's barcodes.
 	 */
 	public function test_reused_v4_label_service_stores_only_each_orders_barcodes(): void {
-		add_filter( 'postnl_sdk_enable_label', '__return_true' );
 
 		$label   = new Stubbed_Response_V4_Label_Service(
 			array(
@@ -169,33 +165,86 @@ class OrderLabelBarcodeRoutingTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * @testdox A legacy label requests one barcode per collo before the label.
+	 * @testdox Without a validated API key a label stops with the add-key error before any request.
 	 */
-	public function test_legacy_label_prefetches_one_barcode_per_collo(): void {
+	public function test_label_without_a_validated_key_requests_nothing(): void {
 		$barcodes = new Counting_Barcode_Service();
-		$label    = new Recording_Legacy_Label_Service();
-		$handler  = $this->make_handler( $barcodes, null, $label );
+		$label    = new Recording_V4_Label_Service( array() );
+		$handler  = $this->make_handler( $barcodes, $label, false );
 
-		$result = $handler->save_meta_value( $this->make_order(), array( 'postnl_num_labels' => '2' ) );
+		try {
+			$handler->save_meta_value( $this->make_order(), array() );
+			$this->fail( 'A label without a validated API key must not be created.' );
+		} catch ( \Exception $e ) {
+			$this->assertSame( esc_html( Service_Factory::missing_key_message() ), $e->getMessage() );
+		}
 
-		$this->assertSame( 2, $barcodes->calls );
-		$this->assertSame( '3SPREFETCH1', $label->post_data['main_barcode'] );
-		$this->assertSame(
-			array( '3SPREFETCH1', '3SPREFETCH2' ),
-			array_column( $result['saved_data']['barcodes'], 'value' )
-		);
+		$this->assertSame( 0, $barcodes->calls, 'No barcode may be requested.' );
+	}
+
+	/**
+	 * @testdox Without a validated API key a bulk label reports the add-key error for the order and requests nothing.
+	 */
+	public function test_bulk_label_without_a_validated_key_reports_the_add_key_error(): void {
+		$barcodes = new Counting_Barcode_Service();
+		$factory  = new Service_Factory( null );
+		$factory->set_legacy_service( 'barcode', $barcodes );
+
+		$bulk = new class( $factory ) extends Bulk {
+			/**
+			 * Factory without a validated API key.
+			 *
+			 * @var Service_Factory
+			 */
+			private $test_factory;
+
+			/**
+			 * Skip the parent constructor, which registers the admin hooks.
+			 *
+			 * @param Service_Factory $factory Factory without a validated API key.
+			 */
+			public function __construct( Service_Factory $factory ) {
+				$this->settings     = Settings::get_instance();
+				$this->meta_name    = '_' . $this->prefix . 'order_metadata';
+				$this->test_factory = $factory;
+			}
+
+			/**
+			 * Serve the test factory.
+			 *
+			 * @return Service_Factory
+			 */
+			protected function service_factory(): Service_Factory {
+				return $this->test_factory;
+			}
+		};
+
+		$order_id = $this->make_order();
+		$result   = $bulk->generate_label_and_notes( $order_id, array() );
+
+		$this->assertSame( 'error', $result['message']['type'] );
+		$this->assertSame( '#' . $order_id . ' : ' . esc_html( Service_Factory::missing_key_message() ), $result['message']['message'] );
+		$this->assertArrayNotHasKey( 'labels_data', $result );
+		$this->assertSame( 0, $barcodes->calls );
 	}
 
 	/**
 	 * An Order\Base whose service factory serves the given test doubles.
 	 *
-	 * @param Counting_Barcode_Service       $barcodes Legacy barcode service.
-	 * @param V4_Label_Service|null          $v4_label V4 label service, injected when given.
-	 * @param Label_Service_Interface|null   $legacy   Legacy label service, when given.
+	 * @param Counting_Barcode_Service $barcodes  Legacy barcode service.
+	 * @param V4_Label_Service|null    $v4_label  V4 label service, injected when given.
+	 * @param bool                     $validated Whether the factory sees a validated API key.
 	 * @return Order_Base
 	 */
-	private function make_handler( Counting_Barcode_Service $barcodes, ?V4_Label_Service $v4_label, ?Label_Service_Interface $legacy = null ): Order_Base {
-		$key_settings = new class() {
+	private function make_handler( Counting_Barcode_Service $barcodes, ?V4_Label_Service $v4_label, bool $validated = true ): Order_Base {
+		$key_settings = new class( $validated ) {
+			/**
+			 * Store whether the key is validated.
+			 *
+			 * @param bool $validated Whether the key passed validation.
+			 */
+			public function __construct( private bool $validated ) {}
+
 			/**
 			 * @return bool
 			 */
@@ -228,7 +277,7 @@ class OrderLabelBarcodeRoutingTest extends IntegrationTestCase {
 			 * @return bool
 			 */
 			public function is_api_key_new_validated() {
-				return true;
+				return $this->validated;
 			}
 		};
 
@@ -237,10 +286,6 @@ class OrderLabelBarcodeRoutingTest extends IntegrationTestCase {
 
 		if ( null !== $v4_label ) {
 			$factory->inject_v4_service( 'label', $v4_label );
-		}
-
-		if ( null !== $legacy ) {
-			$factory->set_legacy_service( 'label', $legacy );
 		}
 
 		return new class( $factory ) extends Order_Base {
@@ -481,36 +526,6 @@ class Stubbed_Response_V4_Label_Service extends V4_Label_Service {
 			$label_type => array(
 				'type'    => $label_type,
 				'barcode' => $barcode,
-			),
-		);
-	}
-}
-
-/**
- * Legacy label service that records the post data instead of calling PostNL.
- */
-class Recording_Legacy_Label_Service implements Label_Service_Interface {
-
-	/**
-	 * Post data create() received.
-	 *
-	 * @var array
-	 */
-	public array $post_data = array();
-
-	/**
-	 * Record the post data and answer with one label.
-	 *
-	 * @param array $post_data Label post data.
-	 * @return array
-	 */
-	public function create( array $post_data ): array {
-		$this->post_data = $post_data;
-
-		return array(
-			'label' => array(
-				'type'    => 'label',
-				'barcode' => $post_data['main_barcode'],
 			),
 		);
 	}

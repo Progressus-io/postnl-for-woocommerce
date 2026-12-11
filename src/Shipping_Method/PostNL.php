@@ -8,7 +8,6 @@
 namespace PostNLWooCommerce\Shipping_Method;
 
 use PostNLWooCommerce\Rest_API\Barcode\Key_Validator;
-use PostNLWooCommerce\Rest_API\Service_Factory;
 use PostNLWooCommerce\Utils;
 use WC_Admin_Settings;
 
@@ -103,12 +102,10 @@ class PostNL extends \WC_Shipping_Flat_Rate {
 		// than the settings singleton, which may still hold the pre-save value.
 		$is_sandbox = ( 'production' !== $this->get_option( 'environment_mode' ) );
 		$new_field  = $is_sandbox ? 'api_keys_sandbox_new' : 'api_keys_new';
-		$orig_field = $is_sandbox ? 'api_keys_sandbox' : 'api_keys';
 
-		$new_key  = trim( (string) $this->get_option( $new_field ) );
-		$original = trim( (string) $this->get_option( $orig_field ) );
+		$new_key = trim( (string) $this->get_option( $new_field ) );
 
-		if ( '' === $new_key || $new_key === $original ) {
+		if ( '' === $new_key || $new_key === $settings->get_original_api_key_for( $is_sandbox ) ) {
 			$settings->set_api_key_new_validated( false, null, $is_sandbox );
 			$settings->set_new_key_status_reason( '', $is_sandbox );
 			return;
@@ -246,12 +243,11 @@ class PostNL extends \WC_Shipping_Flat_Rate {
 	}
 
 	/**
-	 * Tell the merchant label in the box is not offered while labels run on V4, and hide its NL-only setting.
+	 * Tell the merchant label in the box is not offered on V4, and hide its NL-only setting.
 	 *
 	 * The "Standard return option" field is left out of the form instead of being
-	 * emptied, so saving the settings keeps the stored choice and it applies again
-	 * once V4 labels are off. A BE store has no such field; its note is set in
-	 * be_return_settings().
+	 * emptied, so saving the settings keeps the stored choice. A BE store has no
+	 * such field; its note is set in be_return_settings().
 	 *
 	 * @param array $form_fields Settings form fields.
 	 *
@@ -260,7 +256,7 @@ class PostNL extends \WC_Shipping_Flat_Rate {
 	 * @since 6.0.0
 	 */
 	protected function maybe_hide_label_in_the_box( array $form_fields ): array {
-		if ( ! isset( $form_fields['return_shipment_and_labels'] ) || $this->service_factory()->label_in_the_box_available() ) {
+		if ( ! isset( $form_fields['return_shipment_and_labels'] ) ) {
 			return $form_fields;
 		}
 
@@ -276,14 +272,12 @@ class PostNL extends \WC_Shipping_Flat_Rate {
 	/**
 	 * Adjust the return settings for a Belgian store.
 	 *
-	 * Once Smart Returns run on V4, a Belgian store returns to its home address
+	 * Smart Returns run on V4, where a Belgian store returns to its home address
 	 * only, as business reply numbers exist for NL stores alone, so the "Return
 	 * to home address" choice and the freepost fields are hidden. They are left
-	 * out of the form rather than emptied, so saving keeps the stored values, and
-	 * a store that still runs Smart Returns on the current API keeps the form it
-	 * has today. The note tells the merchant that label in the box is gone once
-	 * labels run on V4, as BE>BE and BE>NL labels then lose the automatic return,
-	 * and points to Smart Return once Smart Returns run on V4.
+	 * out of the form rather than emptied, so saving keeps the stored values. The
+	 * note tells the merchant that label in the box is gone, as BE>BE and BE>NL
+	 * labels no longer get the automatic return, and points to Smart Return.
 	 *
 	 * @param array $form_fields Settings form fields.
 	 *
@@ -292,37 +286,14 @@ class PostNL extends \WC_Shipping_Flat_Rate {
 	 * @since 6.0.0
 	 */
 	protected function be_return_settings( array $form_fields ): array {
-		$factory = $this->service_factory();
-		$notes   = array();
+		unset( $form_fields['return_address_or_reply_no'], $form_fields['freepost_zip'], $form_fields['freepost_city'] );
 
-		if ( $factory->uses_v4_for( 'smart_returns' ) ) {
-			unset( $form_fields['return_address_or_reply_no'], $form_fields['freepost_zip'], $form_fields['freepost_city'] );
-		}
-
-		if ( ! $factory->label_in_the_box_available() ) {
-			$notes[] = esc_html__( 'Label in the box is not available with the new PostNL APIs.', 'postnl-for-woocommerce' );
-		}
-
-		if ( $factory->uses_v4_for( 'smart_returns' ) ) {
-			$notes[] = esc_html__( 'You can offer returns with Smart Return. Returns are sent to your return address below.', 'postnl-for-woocommerce' );
-		}
-
-		if ( ! empty( $notes ) && isset( $form_fields['return_settings_title'] ) ) {
-			$form_fields['return_settings_title']['description'] = implode( ' ', $notes );
+		if ( isset( $form_fields['return_settings_title'] ) ) {
+			$form_fields['return_settings_title']['description'] = esc_html__( 'Label in the box is not available with the new PostNL APIs.', 'postnl-for-woocommerce' )
+				. ' ' . esc_html__( 'You can offer returns with Smart Return. Returns are sent to your return address below.', 'postnl-for-woocommerce' );
 		}
 
 		return $form_fields;
-	}
-
-	/**
-	 * Service factory that decides which flows run on V4.
-	 *
-	 * @return Service_Factory
-	 *
-	 * @since 6.0.0
-	 */
-	protected function service_factory(): Service_Factory {
-		return new Service_Factory( Settings::get_instance() );
 	}
 
 	/**

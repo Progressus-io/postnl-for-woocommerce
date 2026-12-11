@@ -109,8 +109,6 @@ abstract class Base_Info {
 			'return_address_city'        => $is_return_to_home_enabled ? $this->settings->get_return_city() : $this->settings->get_freepost_city(),
 			'return_address_zip'         => $is_return_to_home_enabled ? $this->settings->get_return_zipcode() : $this->settings->get_freepost_zipcode(),
 			'return_customer_code'       => $this->settings->get_return_customer_code(),
-			'globalpack_barcode_type'    => $this->settings->get_globalpack_barcode_type(),
-			'globalpack_customer_code'   => $this->settings->get_globalpack_customer_code(),
 			'hs_tariff_code'             => $this->settings->get_hs_tariff_code(),
 			'country_origin'             => $this->settings->get_country_origin(),
 			'printer_type'               => $this->settings->get_printer_type(),

@@ -87,7 +87,7 @@ class AdultsOnlyCartPickupLocationsTest extends IntegrationTestCase {
 	private $http;
 
 	/**
-	 * Set up an NL store with the V4 pickup lookup on and the legacy delivery day lookup faked.
+	 * Set up an NL store with a validated API key and both V4 lookups faked.
 	 */
 	protected function setUp(): void {
 		parent::setUp();
@@ -115,7 +115,6 @@ class AdultsOnlyCartPickupLocationsTest extends IntegrationTestCase {
 
 		// Sandbox, so a request that escaped the fakes could never reach production.
 		$settings->settings['environment_mode']                = 'sandbox';
-		$settings->settings['api_keys_sandbox']                = 'legacy-test-key';
 		$settings->settings['api_keys_sandbox_new']            = self::V4_KEY;
 		$settings->settings['customer_code']                   = 'DEVC';
 		$settings->settings['customer_num']                    = '11223344';
@@ -128,13 +127,8 @@ class AdultsOnlyCartPickupLocationsTest extends IntegrationTestCase {
 		$settings->settings['supported_shipping_methods']      = array( 'flat_rate' );
 		$settings->settings['default_shipping_options_pickup'] = '';
 
-		// Only the pickup lookup runs on V4. Delivery days stay on the legacy
-		// transport, which goes through the WordPress HTTP API.
-		add_filter( 'postnl_sdk_enable_pickup_location', '__return_true' );
-		add_filter( 'pre_http_request', array( $this, 'fake_legacy_api' ), 10, 3 );
-
-		// An empty result is not cached, so every lookup reaches the client.
-		$this->http                             = new Recording_Http_Client( '{"locations":[]}' );
+		// Empty results are not cached, so every lookup reaches the client.
+		$this->http                             = new Recording_Http_Client( '{"locations":[]}', array( '/timeframe/' => '{"deliveryDates":[]}' ) );
 		Recording_Http_Client_Strategy::$client = $this->http;
 		$this->orig_strategies                  = (array) Psr18ClientDiscovery::getStrategies();
 		Psr18ClientDiscovery::prependStrategy( Recording_Http_Client_Strategy::class );
@@ -149,8 +143,6 @@ class AdultsOnlyCartPickupLocationsTest extends IntegrationTestCase {
 	 * Restore the global state changed in setUp() and by the checkout entry points.
 	 */
 	protected function tearDown(): void {
-		remove_filter( 'postnl_sdk_enable_pickup_location', '__return_true' );
-		remove_filter( 'pre_http_request', array( $this, 'fake_legacy_api' ), 10 );
 		remove_filter( 'wp_doing_ajax', '__return_true' );
 		remove_filter( 'wp_die_ajax_handler', array( $this, 'get_die_handler' ) );
 
@@ -183,32 +175,6 @@ class AdultsOnlyCartPickupLocationsTest extends IntegrationTestCase {
 		wc_clear_notices();
 
 		parent::tearDown();
-	}
-
-	/**
-	 * Answer the legacy delivery day lookup with an empty result, without reaching the network.
-	 *
-	 * @param false|array $preempt Short-circuit value.
-	 * @param array       $args    Request arguments.
-	 * @param string      $url     Request URL.
-	 *
-	 * @return false|array
-	 */
-	public function fake_legacy_api( $preempt, $args, $url ) {
-		if ( false === strpos( $url, 'postnl.nl' ) ) {
-			return $preempt;
-		}
-
-		return array(
-			'headers'  => array(),
-			'body'     => '{"DeliveryOptions":[],"PickupOptions":[]}',
-			'response' => array(
-				'code'    => 200,
-				'message' => 'OK',
-			),
-			'cookies'  => array(),
-			'filename' => null,
-		);
 	}
 
 	/**
@@ -414,10 +380,12 @@ class AdultsOnlyCartPickupLocationsTest extends IntegrationTestCase {
 		}
 
 		$this->assertSame( array(), wc_get_notices( 'error' ), 'The lookup must not fail.' );
-		$this->assertCount( 1, $this->http->bodies, 'The checkout must send one V4 pickup lookup.' );
-		$this->assertSame( $country, $this->http->bodies[0]['receiverAddress']['countryIso'] );
+		$lookups = $this->http->bodies_for( '/locations/' );
 
-		return $this->http->bodies[0]['locationTypes'];
+		$this->assertCount( 1, $lookups, 'The checkout must send one V4 pickup lookup.' );
+		$this->assertSame( $country, $lookups[0]['receiverAddress']['countryIso'] );
+
+		return $lookups[0]['locationTypes'];
 	}
 
 	/**

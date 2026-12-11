@@ -92,7 +92,7 @@ class Client_Factory {
 	 * redacts the key from logs and var_dump output.
 	 *
 	 * @param string $v4_key     PostNL V4 API key. Must not be empty; callers gate on
-	 *                           Service_Factory::has_v4_key() before building.
+	 *                           Service_Factory::has_validated_key() before building.
 	 * @param bool   $is_sandbox Whether to target the sandbox environment.
 	 * @return PostnlClientInterface
 	 */

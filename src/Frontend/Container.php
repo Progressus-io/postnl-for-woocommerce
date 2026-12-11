@@ -544,6 +544,12 @@ class Container {
 				$this->validated_address( $post_data );
 			}
 
+			// The delivery options come from V4, which needs a validated API key.
+			if ( ! $this->settings->is_api_key_new_validated() ) {
+				Utils::clear_postnl_checkout_session();
+				return;
+			}
+
 			// Display PostNL Delivery day & Pickup points.
 			$this->display_fields( $post_data );
 
@@ -653,9 +659,16 @@ class Container {
 	/**
 	 * Check address by PostNL Checkout Rest API.
 	 *
+	 * Skipped without a validated API key, which is the only key the postcode check
+	 * sends, so the address is neither checked nor marked invalid.
+	 *
 	 * @param Array $post_data Checkout post data.
 	 */
 	public function validated_address( $post_data ) {
+		if ( ! $this->settings->is_api_key_new_validated() ) {
+			return;
+		}
+
 		$response = $this->service_factory()->postcode_check_service()->check( $post_data );
 
 		if ( empty( $response[0] ) ) {

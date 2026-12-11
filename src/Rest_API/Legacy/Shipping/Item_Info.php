@@ -304,7 +304,6 @@ class Item_Info extends Base_Info {
 	 */
 	public function set_extra_data_to_api_args() {
 		$this->set_order_shipping_product();
-		// $this->set_rest_of_world_args();
 	}
 
 	/**
@@ -314,17 +313,6 @@ class Item_Info extends Base_Info {
 		$this->api_args['order_details']['shipping_product'] = $this->get_shipping_product();
 		$this->api_args['order_details']['product_options']  = $this->get_product_options();
 		$this->api_args['order_details']['return_options']   = $this->get_return_options();
-	}
-
-	/**
-	 * Change or set the args value for rest of the world.
-	 */
-	public function set_rest_of_world_args() {
-		if ( ! $this->is_rest_of_world() ) {
-			return;
-		}
-
-		$this->api_args['settings']['customer_code'] = $this->settings->get_globalpack_customer_code();
 	}
 
 	/**

@@ -381,13 +381,13 @@ class Single extends Base {
 	/**
 	 * Adds an 'Send Smart Return' button.
 	 *
-	 * Belgian consumers can only return through Smart Return on V4.
+	 * Smart Returns run on V4 for NL and BE consumers, so the button needs a
+	 * validated API key.
 	 *
 	 * @param \WC_Order $order Order object.
 	 */
 	public function send_smart_return_email_html( $order ) {
-		$country = $order->get_shipping_country();
-		$allowed = 'NL' === $country || ( 'BE' === $country && $this->service_factory()->uses_v4_for( 'smart_returns' ) );
+		$allowed = in_array( $order->get_shipping_country(), array( 'NL', 'BE' ), true ) && $this->service_factory()->has_validated_key();
 
 		if ( $allowed && $this->settings->is_smart_return_enabled() ) {
 			$check_for_barcode = empty( $this->get_backend_data( $order->get_ID() ) );

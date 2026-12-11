@@ -44,8 +44,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * Two flows still have a non-V4 service. The postcode check is the one PostNL
  * API without a V4 version, so it stays on the Checkout PostalcodeCheck API. The
- * barcode service is only reached by the label hand-offs V4\Label\Service still
- * sends to the legacy pipeline, which prefetches its barcodes.
+ * barcode service is kept for the return barcode helpers in Order\Base, which no
+ * label flow calls anymore: V4 issues the barcode on the label call.
  *
  * The checkout endpoint is split into the 'timeframe' and 'pickup_location'
  * services, which Frontend\Container recombines.

@@ -427,7 +427,7 @@ class Service_FactoryTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox barcode_service() serves the legacy barcode service the remaining hand-offs prefetch with
+	 * @testdox barcode_service() serves the legacy barcode service
 	 */
 	public function test_barcode_service_is_the_legacy_one(): void {
 		$factory = new Service_Factory( $this->settings_with_key() );

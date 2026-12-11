@@ -689,21 +689,6 @@ class In_Box_Recording_V4_Label_Service extends V4_Label_Service {
 	}
 
 	/**
-	 * Record a legacy fallback instead of requesting barcodes.
-	 *
-	 * @param array $label_post_data Label post data.
-	 * @return array
-	 */
-	protected function prefetch_label_barcodes( $label_post_data ) {
-		$this->fell_back = true;
-
-		$label_post_data['main_barcode'] = '3SFALLBACK1';
-		$label_post_data['barcodes']     = array( '3SFALLBACK1' );
-
-		return $label_post_data;
-	}
-
-	/**
 	 * Record a legacy fallback instead of calling the legacy label API.
 	 *
 	 * @param array $post_data Label post data.

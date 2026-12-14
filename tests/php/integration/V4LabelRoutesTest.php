@@ -180,6 +180,47 @@ class V4LabelRoutesTest extends IntegrationTestCase {
 		$this->assertStringNotContainsString( 'Change the shipping options', $message );
 	}
 
+	/**
+	 * @testdox An NL order V4 can't label stops with the error for its reason and sends nothing.
+	 * @dataProvider refused_order_provider
+	 *
+	 * @param array  $backend   Backend option flags.
+	 * @param string $selection Checkout selection: 'evening', 'morning' or 'pickup without code'.
+	 * @param string $expected  Error the order must show.
+	 */
+	public function test_order_v4_cannot_label_stops_with_its_error( array $backend, string $selection, string $expected ): void {
+		$this->use_store( 'NL' );
+
+		$frontends = array(
+			'evening'             => $this->delivery_day( 'Evening', '17:30', '22:00' ),
+			'morning'             => $this->delivery_day( '08:00-12:00', '08:00', '10:00:00' ),
+			'pickup without code' => array( 'dropoff_points' => 'PNPNL' ) + $this->pickup_point(),
+		);
+
+		$this->assertSame( $expected, $this->refusal( 'NL', $backend, $frontends[ $selection ] ) );
+	}
+
+	/**
+	 * Orders V4 refuses before any request, with the error each must show.
+	 *
+	 * @return array
+	 */
+	public static function refused_order_provider(): array {
+		return array(
+			'pickup point without code'  => array( array(), 'pickup without code', "The pickup point on this order has no PostNL location code, so the parcel can't be sent there. Check the pickup point on the order and create the label again." ),
+			'age check with evening'     => array( array( 'id_check' => 'yes' ), 'evening', "PostNL doesn't combine the age check with evening delivery. Remove one of them and create the label again." ),
+			'age check with morning'     => array( array( 'id_check' => 'yes' ), 'morning', "PostNL doesn't combine the age check with morning delivery. Remove one of them and create the label again." ),
+			'delivery code with morning' => array(
+				array(
+					'delivery_code_at_door' => 'yes',
+					'insured_shipping'      => 'yes',
+				),
+				'morning',
+				"PostNL doesn't combine a delivery code with morning delivery. Remove one of them and create the label again.",
+			),
+		);
+	}
+
 	// ── Helpers ──────────────────────────────────────────────────────────────
 
 	/**

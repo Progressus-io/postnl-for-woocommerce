@@ -9,6 +9,7 @@ declare( strict_types = 1 );
 
 namespace PostNLWooCommerce\Tests\Integration;
 
+use PostNLWooCommerce\Shipping_Method\PostNL;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
 
@@ -42,5 +43,46 @@ class NonEuBarcodeSettingsRemovedTest extends IntegrationTestCase {
 			'NL store' => array( 'NL' ),
 			'BE store' => array( 'BE' ),
 		);
+	}
+
+	/**
+	 * An existing store keeps the values it saved before the fields were removed.
+	 *
+	 * @testdox Stored non-EU barcode values survive a settings save.
+	 */
+	public function test_stored_non_eu_values_survive_a_save(): void {
+		$orig_country  = get_option( 'woocommerce_default_country' );
+		$orig_option   = get_option( 'woocommerce_postnl_settings' );
+		$orig_settings = Settings::get_instance()->settings;
+
+		update_option( 'woocommerce_default_country', 'NL' );
+		update_option(
+			'woocommerce_postnl_settings',
+			array(
+				'globalpack_barcode_type'  => 'CD',
+				'globalpack_customer_code' => '1234',
+			)
+		);
+		Settings::get_instance()->init_settings();
+
+		$_POST['woocommerce_postnl_environment_mode'] = 'production';
+
+		try {
+			( new PostNL() )->process_admin_options();
+			$stored = get_option( 'woocommerce_postnl_settings' );
+		} finally {
+			unset( $_POST['woocommerce_postnl_environment_mode'] );
+
+			if ( false === $orig_option ) {
+				delete_option( 'woocommerce_postnl_settings' );
+			} else {
+				update_option( 'woocommerce_postnl_settings', $orig_option );
+			}
+			update_option( 'woocommerce_default_country', $orig_country );
+			Settings::get_instance()->settings = $orig_settings;
+		}
+
+		$this->assertSame( 'CD', $stored['globalpack_barcode_type'] ?? null );
+		$this->assertSame( '1234', $stored['globalpack_customer_code'] ?? null );
 	}
 }

@@ -375,6 +375,31 @@ class FilterCarryForwardTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox A postnl_shipment_addresses callback that sets a country the SDK doesn't know is refused, even within the zone.
+	 *
+	 * The SDK would reset the unknown country to NL and address the label there.
+	 */
+	public function test_country_change_to_a_country_the_sdk_lacks_is_refused(): void {
+		list( $service, $http ) = $this->make_service();
+		$filter                 = $this->rewrite_country( 'XK' );
+		$caught                 = null;
+
+		add_filter( 'postnl_shipment_addresses', $filter, 10 );
+
+		try {
+			$service->create( $this->make_post_data( 'CH', array( 'track_and_trace' => 'yes' ) ) );
+		} catch ( \Exception $exception ) {
+			$caught = $exception;
+		} finally {
+			remove_filter( 'postnl_shipment_addresses', $filter, 10 );
+		}
+
+		$this->assertNotNull( $caught, 'create() must refuse the label.' );
+		$this->assertStringContainsString( 'from CH to XK, which needs a different PostNL product', $caught->getMessage() );
+		$this->assertNull( $http->last_request, 'No V4 request may be sent for a country the SDK would reset to NL.' );
+	}
+
+	/**
 	 * A postnl_shipment_addresses callback that sets the recipient's country.
 	 *
 	 * @param string $country Country code to set.

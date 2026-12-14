@@ -421,4 +421,41 @@ class IncompletePostcodeLookupTest extends IntegrationTestCase {
 		$this->assertSame( array(), $this->logged_failures() );
 		$this->assertSame( 0, wc_notice_count( 'error' ) );
 	}
+
+	/**
+	 * @testdox Without a validated API key both checkouts drop an address marker and a validated address left in the session.
+	 */
+	public function test_checkouts_drop_a_stale_address_check_without_a_validated_key(): void {
+		$this->clear_validated_api_key();
+
+		$this->seed_address_check();
+		$this->run_classic( 'NL', '6591 BA' );
+		$this->assert_address_check_cleared( 'classic' );
+
+		$this->seed_address_check();
+		$response = $this->run_blocks( 'NL', '6591 BA' );
+		$this->assert_address_check_cleared( 'blocks' );
+
+		$this->assertFalse( $response['data']['show_container'] );
+		$this->assertSame( array(), $this->http->paths );
+	}
+
+	/**
+	 * Leave an invalid address marker and a validated address in the session, as an
+	 * earlier checkout with a validated key would have.
+	 */
+	private function seed_address_check(): void {
+		WC()->session->set( POSTNL_SETTINGS_ID . '_invalid_address_marker', true );
+		WC()->session->set( POSTNL_SETTINGS_ID . '_validated_address', array( 'city' => 'Teststad' ) );
+	}
+
+	/**
+	 * Assert the address check left in the session is gone.
+	 *
+	 * @param string $checkout Checkout type, for the failure message.
+	 */
+	private function assert_address_check_cleared( string $checkout ): void {
+		$this->assertNull( WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker' ), "The {$checkout} checkout must drop the invalid address marker." );
+		$this->assertNull( WC()->session->get( POSTNL_SETTINGS_ID . '_validated_address' ), "The {$checkout} checkout must drop the validated address." );
+	}
 }

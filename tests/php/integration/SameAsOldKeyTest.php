@@ -14,6 +14,7 @@ namespace PostNLWooCommerce\Tests\Integration;
 use Http\Discovery\Psr18ClientDiscovery;
 use PostNLWooCommerce\Admin\Api_Key_Banner;
 use PostNLWooCommerce\Admin\Api_Key_Check;
+use PostNLWooCommerce\Rest_API\Service_Factory;
 use PostNLWooCommerce\Shipping_Method\PostNL;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
@@ -135,6 +136,7 @@ class SameAsOldKeyTest extends IntegrationTestCase {
 	protected function tearDown(): void {
 		remove_filter( 'wp_doing_ajax', '__return_true' );
 		remove_filter( 'wp_die_ajax_handler', array( $this, 'ajax_die_handler' ) );
+		remove_filter( 'postnl_sdk_enable_smart_returns', '__return_true' );
 
 		Psr18ClientDiscovery::setStrategies( $this->orig_strategies );
 		Recording_Http_Client_Strategy::$client = null;
@@ -219,6 +221,26 @@ class SameAsOldKeyTest extends IntegrationTestCase {
 		update_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION, hash( 'sha256', 'NEWKEY-SAME-456' ) );
 
 		$this->assertSame( '', trim( $this->render_banner( $screen_id, $query ) ) );
+	}
+
+	/**
+	 * A hash stored for the old key before the same-as-old rule must not route any flow to V4.
+	 *
+	 * @testdox V4 routing stays off when the new key equals the old key and turns on for a different validated key.
+	 */
+	public function test_v4_routing_follows_the_same_as_old_rule(): void {
+		if ( ! class_exists( \Postnl\Sdk\Client\ClientBuilder::class ) ) {
+			$this->markTestSkipped( 'The PostNL SDK is not installed, so no flow can run on V4.' );
+		}
+		add_filter( 'postnl_sdk_enable_smart_returns', '__return_true' );
+
+		$this->store_new_key( self::OLD_KEY );
+		update_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION, hash( 'sha256', self::OLD_KEY ) );
+		$this->assertFalse( ( new Service_Factory( Settings::get_instance() ) )->uses_v4_for( 'smart_returns' ) );
+
+		$this->store_new_key( 'NEWKEY-SAME-456' );
+		update_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION, hash( 'sha256', 'NEWKEY-SAME-456' ) );
+		$this->assertTrue( ( new Service_Factory( Settings::get_instance() ) )->uses_v4_for( 'smart_returns' ) );
 	}
 
 	/**

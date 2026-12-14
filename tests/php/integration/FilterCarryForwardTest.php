@@ -400,6 +400,69 @@ class FilterCarryForwardTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox A country change by a postnl_shipment_addresses callback is logged with the order number, as info when labelled and as a warning when refused.
+	 *
+	 * @testWith ["FR", "info", "in the same shipping zone; labelling on V4."]
+	 *           ["NL", "warning", "which needs another product; label refused."]
+	 *
+	 * @param string $country Country the callback sets.
+	 * @param string $level   Expected log level.
+	 * @param string $outcome Expected end of the log line.
+	 */
+	public function test_country_change_is_logged_with_the_order_number( string $country, string $level, string $outcome ): void {
+		$logger = new class() extends \Psr\Log\AbstractLogger {
+			/**
+			 * Level and message of every line logged.
+			 *
+			 * @var array<int, array{0: string, 1: string}>
+			 */
+			public array $records = array();
+
+			/**
+			 * Record a log line.
+			 *
+			 * @param mixed              $level   Log level.
+			 * @param string|\Stringable $message Message.
+			 * @param array              $context Context, unused.
+			 */
+			public function log( $level, string|\Stringable $message, array $context = array() ): void {
+				unset( $context );
+				$this->records[] = array( (string) $level, (string) $message );
+			}
+		};
+
+		list( $service ) = $this->make_service( $logger );
+		$filter          = $this->rewrite_country( $country );
+		$post_data       = $this->make_post_data(
+			'DE',
+			array(
+				'eu_parcel'       => 'yes',
+				'track_and_trace' => 'yes',
+			)
+		);
+
+		add_filter( 'postnl_shipment_addresses', $filter, 10 );
+
+		try {
+			$service->create( $post_data );
+		} catch ( \Exception $exception ) {
+			// FR fails later with the canned 401; NL is refused. Only the log line matters here.
+			unset( $exception );
+		} finally {
+			remove_filter( 'postnl_shipment_addresses', $filter, 10 );
+		}
+
+		$expected = sprintf(
+			'V4 label for order "%1$s": a postnl_shipment_addresses callback changed the destination country from "DE" to "%2$s", %3$s',
+			$post_data['order']->get_order_number(),
+			$country,
+			$outcome
+		);
+
+		$this->assertContains( array( $level, $expected ), $logger->records );
+	}
+
+	/**
 	 * A postnl_shipment_addresses callback that sets the recipient's country.
 	 *
 	 * @param string $country Country code to set.

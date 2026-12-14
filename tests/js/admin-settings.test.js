@@ -21,7 +21,19 @@ function wrap( nodes ) {
 				...nodes,
 				...( other && other.nodes ? other.nodes : [] ),
 			] ),
-		on: () => collection,
+		on: ( event, selectorOrHandler, delegatedHandler ) => {
+			const handler =
+				'function' === typeof selectorOrHandler
+					? selectorOrHandler
+					: delegatedHandler;
+			nodes.forEach( ( node ) => {
+				node.stubHandlers = node.stubHandlers || {};
+				node.stubHandlers[ event ] = (
+					node.stubHandlers[ event ] || []
+				).concat( handler );
+			} );
+			return collection;
+		},
 		trigger: () => collection,
 		each: ( fn ) => {
 			nodes.forEach( ( node, index ) => fn.call( node, index, node ) );
@@ -61,7 +73,12 @@ function wrap( nodes ) {
 			return collection;
 		},
 		prop: ( name ) => ( nodes[ 0 ] ? nodes[ 0 ][ name ] : undefined ),
-		attr: () => collection,
+		attr: ( name, value ) => {
+			if ( undefined === value ) {
+				return nodes[ 0 ] ? nodes[ 0 ].getAttribute( name ) : undefined;
+			}
+			return collection;
+		},
 		data: () => undefined,
 		text: () => collection,
 		html: () => collection,
@@ -93,11 +110,15 @@ function jQueryStub( selector ) {
 	return wrap( selector ? [ selector ] : [] );
 }
 jQueryStub.trim = ( value ) => String( value ).trim();
-jQueryStub.post = () => ( {
-	done: () => ( {} ),
-	fail: () => ( {} ),
-	always: () => ( {} ),
-} );
+jQueryStub.posts = [];
+jQueryStub.post = ( url, data ) => {
+	jQueryStub.posts.push( { url, data } );
+	return {
+		done: () => ( {} ),
+		fail: () => ( {} ),
+		always: () => ( {} ),
+	};
+};
 
 /**
  * Build the return settings rows of the PostNL settings form.
@@ -204,5 +225,133 @@ describe( 'PostNL settings: return address rows', () => {
 		expect( rowVisible( 'return_address_city' ) ).toBe( true );
 		expect( rowVisible( 'return_replynumber' ) ).toBe( false );
 		expect( rowVisible( 'freepost_city' ) ).toBe( false );
+	} );
+} );
+
+/**
+ * Build the API key rows of the PostNL settings form.
+ *
+ * @param {Object} options               Form shape.
+ * @param {string} options.environment   Selected environment mode.
+ * @param {string} options.productionKey Saved production API key.
+ */
+function renderKeyForm( { environment, productionKey = '' } ) {
+	const statusRow = ( env ) =>
+		`<tr class="postnl-new-key-status-row" data-postnl-env="${ env }"><td></td></tr>`;
+
+	document.body.innerHTML = `<table>
+		<tr><td><select id="woocommerce_postnl_printer_type"><option value="PDF" selected>PDF</option></select></td></tr>
+		<tr><td><select id="woocommerce_postnl_environment_mode"><option value="${ environment }" selected>${ environment }</option></select></td></tr>
+		<tr><td><input type="text" id="woocommerce_postnl_api_keys_new" value="${ productionKey }"></td></tr>
+		${ statusRow( 'production' ) }
+		<tr><td><input type="text" id="woocommerce_postnl_api_keys_sandbox_new" value=""></td></tr>
+		${ statusRow( 'sandbox' ) }
+		<tr><td><input type="text" id="woocommerce_postnl_customer_code" value="DEVC"></td></tr>
+		<tr><td><input type="text" id="woocommerce_postnl_customer_num" value="11223344"></td></tr>
+	</table>`;
+}
+
+/**
+ * Whether the key status row for an environment is visible.
+ *
+ * @param {string} env Environment.
+ * @return {boolean} True when the row is shown.
+ */
+function statusRowVisible( env ) {
+	return (
+		'none' !==
+		document.querySelector(
+			`.postnl-new-key-status-row[data-postnl-env="${ env }"]`
+		).style.display
+	);
+}
+
+/**
+ * Type a value into the production key field and leave it.
+ *
+ * @param {string} value Typed value.
+ */
+function blurProductionKey( value ) {
+	const field = document.querySelector( '#woocommerce_postnl_api_keys_new' );
+	field.value = value;
+	( field.stubHandlers.blur || [] ).forEach( ( handler ) =>
+		handler.call( field )
+	);
+}
+
+describe( 'PostNL settings: API key rows', () => {
+	beforeEach( () => {
+		global.jQuery = jQueryStub;
+		global.postnlApiKeyCheck = {
+			ajaxUrl: '/wp-admin/admin-ajax.php',
+			action: 'postnl_check_new_api_key',
+			nonce: 'nonce-123',
+		};
+		jQueryStub.posts = [];
+	} );
+
+	afterEach( () => {
+		delete global.jQuery;
+		delete global.postnlApiKeyCheck;
+		document.body.innerHTML = '';
+	} );
+
+	it( 'shows only the production key and status rows in production', () => {
+		renderKeyForm( { environment: 'production' } );
+
+		loadScript();
+
+		expect( rowVisible( 'api_keys_new' ) ).toBe( true );
+		expect( statusRowVisible( 'production' ) ).toBe( true );
+		expect( rowVisible( 'api_keys_sandbox_new' ) ).toBe( false );
+		expect( statusRowVisible( 'sandbox' ) ).toBe( false );
+	} );
+
+	it( 'shows only the sandbox key and status rows in sandbox', () => {
+		renderKeyForm( { environment: 'sandbox' } );
+
+		loadScript();
+
+		expect( rowVisible( 'api_keys_sandbox_new' ) ).toBe( true );
+		expect( statusRowVisible( 'sandbox' ) ).toBe( true );
+		expect( rowVisible( 'api_keys_new' ) ).toBe( false );
+		expect( statusRowVisible( 'production' ) ).toBe( false );
+	} );
+
+	it( 'does not check a saved key that was left unchanged, or an empty key', () => {
+		renderKeyForm( {
+			environment: 'production',
+			productionKey: 'SAVEDKEY-1',
+		} );
+
+		loadScript();
+		blurProductionKey( ' SAVEDKEY-1 ' );
+		blurProductionKey( '' );
+
+		expect( jQueryStub.posts ).toHaveLength( 0 );
+	} );
+
+	it( 'checks a changed key once with the environment and customer details', () => {
+		renderKeyForm( {
+			environment: 'production',
+			productionKey: 'SAVEDKEY-1',
+		} );
+
+		loadScript();
+		blurProductionKey( 'NEWKEY-2' );
+
+		expect( jQueryStub.posts ).toEqual( [
+			{
+				url: '/wp-admin/admin-ajax.php',
+				data: {
+					action: 'postnl_check_new_api_key',
+					nonce: 'nonce-123',
+					environment: 'production',
+					api_key: 'NEWKEY-2',
+					customer_code: 'DEVC',
+					customer_num: '11223344',
+				},
+			},
+		] );
 	} );
 } );

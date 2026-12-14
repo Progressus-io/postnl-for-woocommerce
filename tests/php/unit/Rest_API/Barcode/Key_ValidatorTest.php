@@ -63,17 +63,19 @@ class Key_ValidatorTest extends UnitTestCase {
 		$detail  = (string) wp_json_encode_stub( array( 'title' => 'Error' ) );
 
 		return array(
-			'200 with a barcode'    => array( new Response( 200, $json, '{"barcodes":["3SDEVC1234567"]}' ), true ),
-			'200 with no barcode'   => array( new Response( 200, $json, '{"barcodes":[]}' ), Key_Validator::REASON_UNREACHABLE ),
-			'401 unauthorized'      => array( new Response( 401, $problem, $detail ), Key_Validator::REASON_INVALID ),
-			'403 forbidden'         => array( new Response( 403, $problem, $detail ), Key_Validator::REASON_INVALID ),
-			'400 bad request'       => array( new Response( 400, $problem, $detail ), Key_Validator::REASON_REJECTED ),
-			'404 not found'         => array( new Response( 404, $problem, $detail ), Key_Validator::REASON_REJECTED ),
-			'422 unprocessable'     => array( new Response( 422, $problem, $detail ), Key_Validator::REASON_REJECTED ),
-			'429 quota exceeded'    => array( new Response( 429, $problem, $detail ), Key_Validator::REASON_UNREACHABLE ),
-			'500 server error'      => array( new Response( 500, $problem, $detail ), Key_Validator::REASON_UNREACHABLE ),
-			'503 unavailable'       => array( new Response( 503, $problem, $detail ), Key_Validator::REASON_UNREACHABLE ),
-			'transport failure'     => array( null, Key_Validator::REASON_UNREACHABLE ),
+			'200 with a barcode'          => array( new Response( 200, $json, '{"barcodes":["3SDEVC1234567"]}' ), true ),
+			'200 with no barcode'         => array( new Response( 200, $json, '{"barcodes":[]}' ), Key_Validator::REASON_UNREACHABLE ),
+			'200 with a blank barcode'    => array( new Response( 200, $json, '{"barcodes":["  "]}' ), Key_Validator::REASON_UNREACHABLE ),
+			'200 with an unreadable body' => array( new Response( 200, $json, '<html>Gateway</html>' ), Key_Validator::REASON_UNREACHABLE ),
+			'401 unauthorized'            => array( new Response( 401, $problem, $detail ), Key_Validator::REASON_INVALID ),
+			'403 forbidden'               => array( new Response( 403, $problem, $detail ), Key_Validator::REASON_INVALID ),
+			'400 bad request'             => array( new Response( 400, $problem, $detail ), Key_Validator::REASON_REJECTED ),
+			'404 not found'               => array( new Response( 404, $problem, $detail ), Key_Validator::REASON_REJECTED ),
+			'422 unprocessable'           => array( new Response( 422, $problem, $detail ), Key_Validator::REASON_REJECTED ),
+			'429 quota exceeded'          => array( new Response( 429, $problem, $detail ), Key_Validator::REASON_UNREACHABLE ),
+			'500 server error'            => array( new Response( 500, $problem, $detail ), Key_Validator::REASON_UNREACHABLE ),
+			'503 unavailable'             => array( new Response( 503, $problem, $detail ), Key_Validator::REASON_UNREACHABLE ),
+			'transport failure'           => array( null, Key_Validator::REASON_UNREACHABLE ),
 		);
 	}
 

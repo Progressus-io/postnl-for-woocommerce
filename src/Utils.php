@@ -862,10 +862,6 @@ class Utils {
 	 * @return boolean
 	 */
 	public static function is_adults_only_order( $order ): bool {
-		if ( 'BE' === wc_get_base_location()['country'] ) {
-			return false;
-		}
-
 		// Check if order id provided.
 		if ( is_int( $order ) ) {
 			$order = wc_get_order( $order );

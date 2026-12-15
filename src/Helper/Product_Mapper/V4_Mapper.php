@@ -176,7 +176,7 @@ class V4_Mapper {
 	}
 
 	/**
-	 * 91-row combination matrix indexed for O(1) lookup.
+	 * 92-row combination matrix indexed for O(1) lookup.
 	 *
 	 * @return array
 	 */
@@ -483,6 +483,7 @@ class V4_Mapper {
 							)
 						),
 						// Production accepts the age check alone on this product and assigns 4895.
+						'id_check'              => self::v4_result( 92, '4895', 'parcel', array( 'minimalAgeCheck' => '18+' ) ),
 						'id_check+only_home_address+signature_on_delivery' => self::v4_result( 72, '4895', 'parcel', array( 'minimalAgeCheck' => '18+' ) ),
 						'only_home_address+return_no_answer+signature_on_delivery' => self::v4_result(
 							73,

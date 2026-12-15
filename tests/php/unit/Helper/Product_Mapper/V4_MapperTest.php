@@ -17,11 +17,11 @@ use PostNLWooCommerce\Helper\Product_Mapper\V4_Mapper;
 use PostNLWooCommerce\Tests\UnitTestCase;
 
 /**
- * Exhaustive tests for V4_Mapper, driven by the 91-row combination matrix.
+ * Exhaustive tests for V4_Mapper, driven by the 92-row combination matrix.
  *
  * Coverage:
- *  - Total row count = 89 (from provider data and from runtime calls)
- *  - has_v4_equivalent true  count = 89 (provider + runtime)
+ *  - Total row count = 92 (from provider data and from runtime calls)
+ *  - has_v4_equivalent true  count = 90 (provider + runtime)
  *  - has_v4_equivalent false count = 2 (provider + runtime)
  *  - All v4_mapped rows: expected shipmentType / services / deliveryLocation / internationalShipmentData
  *  - All legacy_only rows: reason = not_yet_available_in_v4
@@ -33,7 +33,7 @@ use PostNLWooCommerce\Tests\UnitTestCase;
  *    explicit Legacy-only reason, never REASON_UNKNOWN_COMBINATION
  *  - SDK bundle gap marker and the load-bearing not-yet-available guard
  *
- * Source: PostNL Product Overview documentation; rows 1-89 mirror V1_Mapper::products_data(); rows 90-91 cover the non-EU insured setting V1 resolves to its base product.
+ * Source: PostNL Product Overview documentation; rows 1-89 mirror V1_Mapper::products_data(); rows 90-91 cover the non-EU insured setting V1 resolves to its base product; row 92 is the BE to NL age check alone.
  *
  * @covers \PostNLWooCommerce\Helper\Product_Mapper\V4_Mapper
  */
@@ -44,14 +44,14 @@ class V4_MapperTest extends UnitTestCase {
 	// =========================================================================
 
 	/**
-	 * @testdox combination_matrix_provider() covers exactly 91 rows
+	 * @testdox combination_matrix_provider() covers exactly 92 rows
 	 */
 	public function test_total_covered_rows(): void {
-		$this->assertCount( 91, self::combination_matrix_provider() );
+		$this->assertCount( 92, self::combination_matrix_provider() );
 	}
 
 	/**
-	 * @testdox Provider expected data: has_v4_equivalent true count = 89
+	 * @testdox Provider expected data: has_v4_equivalent true count = 90
 	 */
 	public function test_provider_v4_equivalent_true_count(): void {
 		$count = 0;
@@ -60,7 +60,7 @@ class V4_MapperTest extends UnitTestCase {
 				$count++;
 			}
 		}
-		$this->assertSame( 89, $count, 'Exactly 89 rows must be marked has_v4_equivalent=true.' );
+		$this->assertSame( 90, $count, 'Exactly 90 rows must be marked has_v4_equivalent=true.' );
 	}
 
 	/**
@@ -81,7 +81,7 @@ class V4_MapperTest extends UnitTestCase {
 	// =========================================================================
 
 	/**
-	 * @testdox Runtime: V4_Mapper::has_v4_equivalent() returns true for exactly 89 provider inputs
+	 * @testdox Runtime: V4_Mapper::has_v4_equivalent() returns true for exactly 90 provider inputs
 	 */
 	public function test_runtime_v4_equivalent_true_count(): void {
 		$count = 0;
@@ -90,7 +90,7 @@ class V4_MapperTest extends UnitTestCase {
 				$count++;
 			}
 		}
-		$this->assertSame( 89, $count );
+		$this->assertSame( 90, $count );
 	}
 
 	/**
@@ -377,10 +377,10 @@ class V4_MapperTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox V1_Mapper::products_data() flattens to exactly 89 combinations (binds V1 source to matrix)
+	 * @testdox V1_Mapper::products_data() flattens to exactly 90 combinations (binds V1 source to matrix)
 	 */
-	public function test_v1_products_data_covers_89_combinations(): void {
-		$this->assertCount( 89, self::v1_combinations() );
+	public function test_v1_products_data_covers_90_combinations(): void {
+		$this->assertCount( 90, self::v1_combinations() );
 	}
 
 	/**
@@ -497,7 +497,7 @@ class V4_MapperTest extends UnitTestCase {
 	}
 
 	// =========================================================================
-	// Per-row assertions (data provider — all 91 rows)
+	// Per-row assertions (data provider — all 92 rows)
 	// =========================================================================
 
 	/**
@@ -531,11 +531,11 @@ class V4_MapperTest extends UnitTestCase {
 	}
 
 	// =========================================================================
-	// Data provider — all 91 rows
+	// Data provider — all 92 rows
 	// =========================================================================
 
 	/**
-	 * All 89 combinations mirroring V1_Mapper::products_data().
+	 * All 90 combinations mirroring V1_Mapper::products_data().
 	 *
 	 * Format: [ input_combination, expected_result_fields ]
 	 * Options are in V1_Mapper natural order to verify options_key() normalises via sort().
@@ -994,7 +994,7 @@ class V4_MapperTest extends UnitTestCase {
 				),
 
 			// -----------------------------------------------------------------
-			// BE → NL / delivery_day  (7 rows)
+			// BE → NL / delivery_day  (8 rows)
 			// -----------------------------------------------------------------
 
 			'BE→NL/dd row 68: (base)'
@@ -1016,6 +1016,11 @@ class V4_MapperTest extends UnitTestCase {
 				=> array(
 					array( 'origin' => 'BE', 'destination' => 'NL', 'flow' => 'delivery_day', 'options' => array( 'signature_on_delivery', 'only_home_address' ) ),
 					$v4( 71, '4894', 'parcel', array( 'deliveryConfirmation' => 'signature', 'statedAddressOnly' => true ) ),
+				),
+			'BE→NL/dd row 92: [id_check]'
+				=> array(
+					array( 'origin' => 'BE', 'destination' => 'NL', 'flow' => 'delivery_day', 'options' => array( 'id_check' ) ),
+					$v4( 92, '4895', 'parcel', array( 'minimalAgeCheck' => '18+' ) ),
 				),
 			'BE→NL/dd row 72: [id_check,signature_on_delivery,only_home_address]'
 				=> array(
@@ -1125,7 +1130,7 @@ class V4_MapperTest extends UnitTestCase {
 
 		);
 		// Total: NL→NL 21+4 + NL→BE 16+1 + NL→EU 9+1 + NL→ROW 8+1
-		//      + BE→BE 5+2  + BE→NL 7+2  + BE→EU 9   + BE→ROW 3 = 89
+		//      + BE→BE 5+2  + BE→NL 8+2  + BE→EU 9   + BE→ROW 3 = 90
 		//      (NL→NL delivery_day includes row 89 letterbox_48)
 	}
 
@@ -1185,12 +1190,12 @@ class V4_MapperTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox Exactly the ten NL→NL id_check rows and the BE→NL row 72 map to V4 with minimalAgeCheck 18+
+	 * @testdox Exactly the ten NL→NL id_check rows and the BE→NL rows 72 and 92 map to V4 with minimalAgeCheck 18+
 	 *
 	 * Codes 3438 and 3443 were reclassified from needs_confirmation to V4 after a sandbox
 	 * probe confirmed labelconfirm accepts minimalAgeCheck 18+ alongside signature and an
 	 * insured value; the pickup codes 3571 and 3581 followed once the same check was
-	 * accepted on a DeliveryLocation. BE→NL row 72 (4895) followed once production accepted it. Pinning the exact set means promoting or dropping
+	 * accepted on a DeliveryLocation. BE→NL row 72 (4895) followed once production accepted it, and row 92 (the age check alone) once a BE store's 18+ orders got it automatically. Pinning the exact set means promoting or dropping
 	 * an ID Check row is a deliberate, visible test edit rather than a silent behaviour change.
 	 */
 	public function test_id_check_rows_emit_minimal_age_check(): void {
@@ -1207,6 +1212,6 @@ class V4_MapperTest extends UnitTestCase {
 			}
 		}
 
-		$this->assertCount( 11, $emitting, 'Exactly the ten NL→NL id_check rows and BE→NL row 72 must emit minimalAgeCheck.' );
+		$this->assertCount( 12, $emitting, 'Exactly the ten NL→NL id_check rows and BE→NL rows 72 and 92 must emit minimalAgeCheck.' );
 	}
 }

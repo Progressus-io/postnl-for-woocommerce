@@ -71,6 +71,13 @@ class Single {
 	const ADULTS_ONLY_FIELD = '_postnl_adult_product';
 
 	/**
+	 * Zonos catalog item ID field, sent as the customs ExternalProductReference.
+	 *
+	 * @var external_product_reference_field
+	 */
+	const EXTERNAL_PRODUCT_REFERENCE_FIELD = '_postnl_external_product_reference';
+
+	/**
 	 * Init and hook in the integration.
 	 */
 	public function __construct() {
@@ -134,6 +141,15 @@ class Single {
 				'description' => esc_html__( 'HS Tariff Code is a number assigned to every possible commodity that can be imported or exported from any country.', 'postnl-for-woocommerce' ),
 				'desc_tip'    => 'true',
 				'placeholder' => esc_html__( 'HS Code', 'postnl-for-woocommerce' ),
+			),
+			array(
+				'id'          => self::EXTERNAL_PRODUCT_REFERENCE_FIELD,
+				'type'        => 'text',
+				// translators: %s will be replaced by service name.
+				'label'       => sprintf( esc_html__( 'Zonos Catalog Item ID (%s)', 'postnl-for-woocommerce' ), $service ),
+				'description' => esc_html__( 'The catalog item ID of this product in your Zonos account, for example catalog_item_2apygnq7bze2h. It is sent with shipments to the United States and Puerto Rico. A variation without its own ID uses the ID of its parent product.', 'postnl-for-woocommerce' ),
+				'desc_tip'    => 'true',
+				'placeholder' => 'catalog_item_',
 			),
 
 		);

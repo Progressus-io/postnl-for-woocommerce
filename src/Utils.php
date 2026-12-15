@@ -1187,6 +1187,36 @@ class Utils {
 	}
 
 	/**
+	 * Check whether a destination needs the Zonos customs references (United States and Puerto Rico).
+	 *
+	 * @param string $country_code Destination country code.
+	 *
+	 * @return bool
+	 */
+	public static function is_zonos_customs_destination( $country_code ): bool {
+		return in_array( $country_code, array( 'US', 'PR' ), true );
+	}
+
+	/**
+	 * Get the Zonos catalog item ID of a product, falling back to the parent for a variation.
+	 *
+	 * @param \WC_Product $product Product or variation.
+	 *
+	 * @return string
+	 */
+	public static function get_external_product_reference( $product ): string {
+		$reference = trim( (string) $product->get_meta( Single::EXTERNAL_PRODUCT_REFERENCE_FIELD ) );
+
+		if ( '' !== $reference || ! $product->get_parent_id() ) {
+			return $reference;
+		}
+
+		$parent = wc_get_product( $product->get_parent_id() );
+
+		return $parent ? trim( (string) $parent->get_meta( Single::EXTERNAL_PRODUCT_REFERENCE_FIELD ) ) : '';
+	}
+
+	/**
 	 * Get merchant code for a specific country
 	 *
 	 * @param string $country_code Country code

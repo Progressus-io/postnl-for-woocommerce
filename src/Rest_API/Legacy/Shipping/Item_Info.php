@@ -233,6 +233,7 @@ class Item_Info extends Base_Info {
 			'currency'                => $order->get_currency(),
 			'total_weight'            => $order_weight,
 			'subtotal'                => $order->get_subtotal(),
+			'zonos_account_id'        => $this->settings->get_zonos_account_reference(),
 		);
 
 		// Check mailbox weight limit.
@@ -259,6 +260,7 @@ class Item_Info extends Base_Info {
 				'hs_code'          => $hs_code,
 				'origin'           => $origin,
 				'is_adult'         => $is_adult,
+				'zonos_item_id'    => Utils::get_external_product_reference( $product ),
 			);
 
 			$this->api_args['order_details']['contents'][] = $content;
@@ -441,6 +443,9 @@ class Item_Info extends Base_Info {
 				'default' => '',
 			),
 			'shipping_return_barcode' => array(
+				'default' => '',
+			),
+			'zonos_account_id'        => array(
 				'default' => '',
 			),
 			'shipping_product'        => array(
@@ -841,6 +846,9 @@ class Item_Info extends Base_Info {
 			),
 			'origin'           => array(
 				'default' => Utils::get_base_country(),
+			),
+			'zonos_item_id'    => array(
+				'default' => '',
 			),
 			'qty'              => array(
 				'validate' => function ( $qty ) {

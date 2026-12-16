@@ -14,6 +14,7 @@ declare( strict_types = 1 );
 namespace PostNLWooCommerce\Tests\Integration;
 
 use PostNLWooCommerce\Order\Bulk;
+use PostNLWooCommerce\Order\Single;
 use PostNLWooCommerce\Product\Single as Product_Single;
 use PostNLWooCommerce\Rest_API\Service_Factory;
 use PostNLWooCommerce\Rest_API\V4\Label\Service as V4_Label_Service;
@@ -26,7 +27,9 @@ use Psr\Log\NullLogger;
 
 /**
  * @covers \PostNLWooCommerce\Order\Base::get_shipping_options
+ * @covers \PostNLWooCommerce\Order\Base::save_meta_value
  * @covers \PostNLWooCommerce\Order\Bulk::generate_label_and_notes
+ * @covers \PostNLWooCommerce\Order\Single::meta_box_html
  */
 class BeStoreAdultsOnlyPickupTest extends IntegrationTestCase {
 
@@ -92,6 +95,17 @@ class BeStoreAdultsOnlyPickupTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox A BE store's 18+ order to an NL pickup point is labelled from the order screen as a plain pickup.
+	 */
+	public function test_be_store_order_screen_labels_a_plain_pickup(): void {
+		$this->use_store( 'BE' );
+
+		$payload = $this->order_screen_payload( $this->make_pickup_order() );
+
+		$this->assertArrayNotHasKey( 'minimalAgeCheck', $payload['services'] ?? array() );
+	}
+
+	/**
 	 * @testdox An NL store's bulk label for an 18+ order to an NL pickup point still carries the age check.
 	 */
 	public function test_nl_store_pickup_keeps_the_age_check(): void {
@@ -110,15 +124,7 @@ class BeStoreAdultsOnlyPickupTest extends IntegrationTestCase {
 	 */
 	private function bulk_label_payload( int $order_id ): array {
 		$http    = new Failing_Http_Client();
-		$factory = new Service_Factory( $this->validated_key_settings() );
-		$factory->inject_v4_service(
-			'label',
-			new V4_Label_Service(
-				new Spy_Label_Client_Factory( new Client_Factory_Settings(), $http ),
-				'v4-integration-key',
-				new NullLogger()
-			)
-		);
+		$factory = $this->label_factory( $http );
 
 		$bulk = new class( $factory ) extends Bulk {
 			/**
@@ -155,6 +161,119 @@ class BeStoreAdultsOnlyPickupTest extends IntegrationTestCase {
 		$this->assertNotNull( $http->last_request, 'The V4 request must reach the transport.' );
 
 		return json_decode( (string) $http->last_request->getBody(), true );
+	}
+
+	/**
+	 * Post the order screen form the way admin-order-single.js does and return the request body.
+	 *
+	 * The script posts only the fields the meta box renders, a checkbox as its value
+	 * when ticked and as an empty string otherwise.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return array
+	 */
+	private function order_screen_payload( int $order_id ): array {
+		require_once WC_ABSPATH . 'includes/admin/wc-meta-box-functions.php';
+
+		$http   = new Failing_Http_Client();
+		$single = new class( $this->label_factory( $http ) ) extends Single {
+			/**
+			 * Factory serving the test label service.
+			 *
+			 * @var Service_Factory
+			 */
+			private $test_factory;
+
+			/**
+			 * Skip the parent constructor, which registers the admin hooks.
+			 *
+			 * @param Service_Factory $factory Factory serving the test label service.
+			 */
+			public function __construct( Service_Factory $factory ) {
+				$this->settings     = Settings::get_instance();
+				$this->meta_name    = '_' . $this->prefix . 'order_metadata';
+				$this->test_factory = $factory;
+			}
+
+			/**
+			 * Register no hooks.
+			 */
+			public function init_hooks() {}
+
+			/**
+			 * Serve the test factory.
+			 *
+			 * @return Service_Factory
+			 */
+			protected function service_factory(): Service_Factory {
+				return $this->test_factory;
+			}
+		};
+
+		ob_start();
+		$single->meta_box_html( wc_get_order( $order_id ) );
+		$html = (string) ob_get_clean();
+
+		$dom = new \DOMDocument();
+		libxml_use_internal_errors( true );
+		$dom->loadHTML( '<?xml encoding="utf-8"?><div>' . $html . '</div>' );
+		libxml_clear_errors();
+		$xpath = new \DOMXPath( $dom );
+
+		$posted = array();
+		foreach ( $single->meta_box_fields() as $field ) {
+			$nodes = empty( $field['id'] ) ? false : $xpath->query( '//*[@id="' . $field['id'] . '"]' );
+			if ( false === $nodes || 0 === $nodes->length ) {
+				continue;
+			}
+
+			$node = $nodes->item( 0 );
+			if ( ! in_array( $node->nodeName, array( 'input', 'select', 'textarea' ), true ) ) {
+				continue;
+			}
+
+			if ( 'checkbox' === $node->getAttribute( 'type' ) ) {
+				$posted[ $field['id'] ] = $node->hasAttribute( 'checked' ) ? $node->getAttribute( 'value' ) : '';
+			} elseif ( 'select' === $node->nodeName ) {
+				$selected               = $xpath->query( './/option[@selected]', $node );
+				$posted[ $field['id'] ] = $selected->length > 0 ? $selected->item( 0 )->getAttribute( 'value' ) : '';
+			} else {
+				$posted[ $field['id'] ] = $node->getAttribute( 'value' );
+			}
+		}
+
+		$this->assertArrayNotHasKey( 'postnl_id_check', $posted, 'The order screen must not render the ID Check box for this order.' );
+
+		try {
+			$single->save_meta_value( $order_id, $posted );
+			$this->fail( 'The fake transport answers 401, so the label call must throw.' );
+		} catch ( \Exception $e ) {
+			$this->assertStringContainsString( 'trace-abc', $e->getMessage(), 'The label must reach PostNL: ' . $e->getMessage() );
+		}
+
+		$this->assertNotNull( $http->last_request, 'The V4 request must reach the transport.' );
+
+		return json_decode( (string) $http->last_request->getBody(), true );
+	}
+
+	/**
+	 * Build a factory whose V4 label service sends to the given fake transport.
+	 *
+	 * @param Failing_Http_Client $http Fake transport.
+	 * @return Service_Factory
+	 */
+	private function label_factory( Failing_Http_Client $http ): Service_Factory {
+		$factory = new Service_Factory( $this->validated_key_settings() );
+		$factory->inject_v4_service(
+			'label',
+			new V4_Label_Service(
+				new Spy_Label_Client_Factory( new Client_Factory_Settings(), $http ),
+				'v4-integration-key',
+				new NullLogger()
+			)
+		);
+
+		return $factory;
 	}
 
 	/**

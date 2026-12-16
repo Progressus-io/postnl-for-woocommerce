@@ -112,6 +112,20 @@ class BeStoreAdultsOnlyBulkLabelTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox A BE store's bulk label for an 18+ order to NL keeps the options the merchant saved.
+	 */
+	public function test_bulk_label_keeps_the_saved_options(): void {
+		$order_id = $this->make_order( true );
+		$order    = wc_get_order( $order_id );
+		$order->update_meta_data( '_postnl_order_metadata', array( 'backend' => array( 'only_home_address' => 'yes' ) ) );
+		$order->save();
+
+		$payload = $this->bulk_label_payload( $order_id );
+
+		$this->assertSame( array( 'statedAddressOnly' => true ), $payload['services'] );
+	}
+
+	/**
 	 * Run the bulk label for an order against a fake transport and return the request body.
 	 *
 	 * @param int $order_id Order ID.

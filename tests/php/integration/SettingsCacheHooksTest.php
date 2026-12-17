@@ -433,7 +433,7 @@ class SettingsCacheHooksTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * @testdox A legacy key stored without init_settings is returned by its getter once the field list was already read.
+	 * @testdox Storing a legacy key keeps the cached field list, and its getter returns the key.
 	 *
 	 * @dataProvider legacy_key_provider
 	 *
@@ -441,13 +441,16 @@ class SettingsCacheHooksTest extends IntegrationTestCase {
 	 * @param string $key    Key to store.
 	 * @param string $getter Settings getter for the stored key.
 	 */
-	public function test_legacy_key_stored_without_init_settings_is_returned( string $field, string $key, string $getter ): void {
+	public function test_storing_a_legacy_key_keeps_the_cached_field_list( string $field, string $key, string $getter ): void {
 		$settings = $this->store_settings( 'NL', array( $field => '' ) );
 
-		$this->assertSame( '', $settings->$getter() );
+		$this->builds = 0;
+		$settings->get_country_option( 'customer_num' );
 
 		$settings->update_option( $field, $key );
+		$settings->get_country_option( 'customer_num' );
 
+		$this->assertSame( 1, $this->builds );
 		$this->assertSame( $key, $settings->$getter() );
 	}
 

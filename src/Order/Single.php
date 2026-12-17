@@ -381,13 +381,13 @@ class Single extends Base {
 	/**
 	 * Adds an 'Send Smart Return' button.
 	 *
-	 * Belgian consumers can only return through Smart Return on V4.
+	 * Smart Returns run on V4 for NL and BE consumers, so the button needs a
+	 * validated API key.
 	 *
 	 * @param \WC_Order $order Order object.
 	 */
 	public function send_smart_return_email_html( $order ) {
-		$country = $order->get_shipping_country();
-		$allowed = 'NL' === $country || ( 'BE' === $country && $this->service_factory()->uses_v4_for( 'smart_returns' ) );
+		$allowed = in_array( $order->get_shipping_country(), array( 'NL', 'BE' ), true ) && $this->service_factory()->has_validated_key();
 
 		if ( $allowed && $this->settings->is_smart_return_enabled() ) {
 			$check_for_barcode = empty( $this->get_backend_data( $order->get_ID() ) );
@@ -718,46 +718,14 @@ class Single extends Base {
 			$email            = $emails['WC_Smart_Return_Email'];
 			$email->recipient = $to;
 
-			if ( 'v4' === ( $response['api_version'] ?? '' ) ) {
-				// V4 retailPrint: show the printcode/barcode image in the email body, no PDF attachment.
-				if ( empty( $response['content'] ) ) {
-					throw new \Exception( esc_html__( 'Printcode could not be found', 'postnl-for-woocommerce' ) );
-				}
-
-				$email->printcode_content = $response['content'];
-				$email->printcode_mime    = $response['mime'] ?? 'image/png';
-				$email->printcode_barcode = (string) ( $response['barcode'] ?? '' );
-			} else {
-				// Legacy: pull the PrintcodeLabel PDF from the response and attach it.
-				$printcode_label_content = null;
-
-				if ( ! empty( $response['ResponseShipments'] ) ) {
-					foreach ( $response['ResponseShipments'] as $shipment ) {
-						if ( empty( $shipment['Labels'] ) ) {
-							continue;
-						}
-
-						foreach ( $shipment['Labels'] as $label ) {
-							if ( isset( $label['Labeltype'] ) && 'PrintcodeLabel' === $label['Labeltype'] ) {
-								$printcode_label_content = $label['Content'];
-								break 2;
-							}
-						}
-					}
-				}
-
-				if ( ! $printcode_label_content ) {
-					throw new \Exception( esc_html__( 'The Smart Return printcode could not be found.', 'postnl-for-woocommerce' ) );
-				}
-
-				$upload_dir = wp_upload_dir();
-				$file_path  = $upload_dir['path'] . '/printcode_label.pdf';
-
-				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Writing the PostNL printcode PDF returned base64-encoded by the API.
-				file_put_contents( $file_path, base64_decode( $printcode_label_content ) );
-
-				$email->attachment = $file_path;
+			// V4 retailPrint: show the printcode/barcode image in the email body, no PDF attachment.
+			if ( empty( $response['content'] ) ) {
+				throw new \Exception( esc_html__( 'Printcode could not be found', 'postnl-for-woocommerce' ) );
 			}
+
+			$email->printcode_content = $response['content'];
+			$email->printcode_mime    = $response['mime'] ?? 'image/png';
+			$email->printcode_barcode = (string) ( $response['barcode'] ?? '' );
 
 			$is_successful = $email->trigger( $order_id );
 

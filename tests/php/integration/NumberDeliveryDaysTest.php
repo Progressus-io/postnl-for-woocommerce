@@ -52,10 +52,9 @@ class NumberDeliveryDaysTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Restore settings, store options and the V4 flag.
+	 * Restore settings and store options.
 	 */
 	protected function tearDown(): void {
-		remove_filter( 'postnl_sdk_enable_timeframe', '__return_true' );
 		Settings::get_instance()->settings = $this->orig_settings;
 
 		foreach ( $this->orig_options as $option => $value ) {
@@ -140,7 +139,6 @@ class NumberDeliveryDaysTest extends IntegrationTestCase {
 		$settings->settings['environment_mode']         = 'sandbox';
 		$settings->settings['api_keys_sandbox_new']     = 'test-v4-key';
 		$settings->set_api_key_new_validated( true, 'test-v4-key' );
-		add_filter( 'postnl_sdk_enable_timeframe', '__return_true' );
 
 		$service = ( new Service_Factory( $settings ) )->timeframe_service();
 		$this->assertInstanceOf( V4_Timeframe_Service::class, $service );

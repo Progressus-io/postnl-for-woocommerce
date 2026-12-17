@@ -15,7 +15,6 @@ use Postnl\Sdk\Service\ReturnShipment\V4\Request\ReturnShipmentRequest;
 use Postnl\Sdk\Service\ReturnShipment\Response\ReturnShipmentResponseInterface;
 use PostNLWooCommerce\Rest_API\Contracts\Smart_Returns_Service_Interface;
 use PostNLWooCommerce\Rest_API\Legacy\Smart_Returns\Item_Info;
-use PostNLWooCommerce\Rest_API\Legacy\Smart_Returns_Service as Legacy_Smart_Returns_Service;
 use PostNLWooCommerce\Rest_API\SDK\Client_Factory;
 use PostNLWooCommerce\Rest_API\SDK\Exception_Converter;
 use PostNLWooCommerce\Shipping_Method\Settings;
@@ -41,9 +40,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * activation call and — for the consumer — "only the printcode, not a PDF". PostNL
  * picks the return product from the sender and receiver countries, so no product
  * code is sent. Belgian stores return to their home address only, as business
- * reply numbers exist for NL stores alone. Consumers in other countries fall back
- * to the untouched legacy Smart Returns pipeline. Because both gates (a validated
- * V4 key and the per-flow flag) default off, merging this changes nothing for merchants.
+ * reply numbers exist for NL stores alone. Consumers in other countries are refused.
  *
  * Unlike the outbound return-label service this does not extend Order\Base or
  * write to order meta: a Smart Return produces an email-only printcode, exactly
@@ -125,21 +122,23 @@ class Smart_Returns_Service implements Smart_Returns_Service_Interface {
 	/**
 	 * Generate a Smart Return printcode for the given order.
 	 *
-	 * Routes an NL or BE order to the V4 return/generate endpoint (retailPrint) and
-	 * returns a normalized array carrying the printcode image; any other order runs
-	 * the untouched legacy pipeline, whose raw response shape Order\Single already
-	 * handles.
+	 * Sends an NL or BE order to the V4 return/generate endpoint (retailPrint) and
+	 * returns a normalized array carrying the printcode image. Smart Returns exist
+	 * for NL and BE consumers only, so any other order is refused.
 	 *
 	 * @param \WC_Order $order WooCommerce order object.
 	 *
-	 * @return array Normalized V4 result (api_version = v4) or the legacy response array.
+	 * @return array Normalized V4 result (api_version = v4).
 	 *
-	 * @throws \Exception If the SDK request fails (converted to the legacy error shape),
-	 *                    or the response carries no PrintcodeLabel the email can embed.
+	 * @throws \Exception If the order ships outside NL and BE, the SDK request fails
+	 *                    (converted to the legacy error shape), or the response
+	 *                    carries no PrintcodeLabel the email can embed.
 	 */
 	public function generate( \WC_Order $order ): array {
 		if ( ! in_array( $order->get_shipping_country(), self::V4_CONSUMER_COUNTRIES, true ) ) {
-			return $this->legacy_service()->generate( $order );
+			throw new \Exception(
+				esc_html__( 'Cannot create the Smart Return. Smart Returns are only available for orders to the Netherlands and Belgium.', 'postnl-for-woocommerce' )
+			);
 		}
 
 		$item_info = $this->item_info( $order );
@@ -307,15 +306,6 @@ class Smart_Returns_Service implements Smart_Returns_Service_Interface {
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception_Converter returns an already-escaped, translated message.
 			throw $error;
 		}
-	}
-
-	/**
-	 * Build the legacy fallback service for a non-NL order.
-	 *
-	 * @return Smart_Returns_Service_Interface
-	 */
-	protected function legacy_service(): Smart_Returns_Service_Interface {
-		return new Legacy_Smart_Returns_Service();
 	}
 
 	/**

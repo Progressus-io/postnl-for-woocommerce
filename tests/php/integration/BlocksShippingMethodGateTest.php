@@ -16,12 +16,18 @@ use PostNLWooCommerce\Frontend\Container;
 use PostNLWooCommerce\Shipping_Method\Fill_In_With_PostNL_Settings;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
+use PostNLWooCommerce\Tests\Support\Fake_V4_Transport;
+use PostNLWooCommerce\Tests\Support\Lookup_Http_Client;
+use PostNLWooCommerce\Tests\Support\Validated_Api_Key;
 use function PostNLWooCommerce\postnl;
 
 /**
  * Covers the order save, the delivery options endpoint and the script data.
  */
 class BlocksShippingMethodGateTest extends IntegrationTestCase {
+
+	use Fake_V4_Transport;
+	use Validated_Api_Key;
 
 	/**
 	 * Message the endpoint sends when the chosen method is not linked.
@@ -99,11 +105,11 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 	);
 
 	/**
-	 * Number of HTTP requests sent to the PostNL API during the test.
+	 * Fake V4 transport answering the checkout lookups with no options.
 	 *
-	 * @var int
+	 * @var Lookup_Http_Client
 	 */
-	private $api_calls = 0;
+	private $http;
 
 	/**
 	 * Prepare an NL store, a cart session and a faked PostNL API.
@@ -132,8 +138,12 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 		$settings            = Settings::get_instance();
 		$this->orig_settings = $settings->settings;
 
-		$settings->settings['api_keys']                   = 'test-key';
+		// A validated API key sends the lookups to V4, whose transport the tests fake.
+		$this->set_validated_api_key( 'test-v4-key' );
 		$settings->settings['environment_mode']           = 'sandbox';
+		$settings->settings['customer_code']              = 'DEVC';
+		$settings->settings['customer_num']               = '11223344';
+		$settings->settings['transit_time']               = '1';
 		$settings->settings['cut_off_time']               = '18:00';
 		$settings->settings['enable_delivery_days']       = 'yes';
 		$settings->settings['enable_pickup_points']       = 'yes';
@@ -142,20 +152,27 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 		$settings->settings['supported_shipping_methods'] = array( 'flat_rate' );
 		$settings->settings['enable_logging']             = 'no';
 
+		// The V4 timeframe lookup sends nothing when no drop-off day is enabled.
+		foreach ( array( 'mon', 'tue', 'wed', 'thu', 'fri' ) as $day ) {
+			$settings->settings[ 'dropoff_day_' . $day ] = 'yes';
+		}
+
 		$main_settings            = postnl()->get_shipping_settings();
 		$this->orig_main_settings = $main_settings->settings;
 
 		$main_settings->settings['supported_shipping_methods'] = array( 'flat_rate' );
 
 		$this->clear_lookup_failure_throttle();
-		add_filter( 'pre_http_request', array( $this, 'fake_postnl_api' ), 10, 3 );
+		$this->http = new Lookup_Http_Client();
+		$this->fake_v4_transport( $this->http );
 	}
 
 	/**
 	 * Restore global state and delete the fixtures.
 	 */
 	protected function tearDown(): void {
-		remove_filter( 'pre_http_request', array( $this, 'fake_postnl_api' ), 10 );
+		$this->restore_v4_transport();
+		$this->clear_validated_api_key();
 		remove_filter( 'wp_doing_ajax', '__return_true' );
 		remove_filter( 'wp_die_ajax_handler', array( $this, 'ajax_die_handler' ) );
 		unset( $_REQUEST['post_data'], $_POST['nonce'], $_POST['data'] );
@@ -247,39 +264,6 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 				}
 			}
 		}
-	}
-
-	/**
-	 * Answer PostNL API requests with no options, without reaching the network.
-	 *
-	 * @param false|array $preempt Short-circuit value.
-	 * @param array       $args    Request arguments.
-	 * @param string      $url     Request URL.
-	 *
-	 * @return false|array
-	 */
-	public function fake_postnl_api( $preempt, $args, $url ) {
-		if ( false === strpos( $url, 'postnl.nl' ) ) {
-			return $preempt;
-		}
-
-		++$this->api_calls;
-
-		return array(
-			'headers'  => array(),
-			'body'     => wp_json_encode(
-				array(
-					'DeliveryOptions' => array(),
-					'PickupOptions'   => array(),
-				)
-			),
-			'response' => array(
-				'code'    => 200,
-				'message' => 'OK',
-			),
-			'cookies'  => array(),
-			'filename' => null,
-		);
 	}
 
 	/**
@@ -536,7 +520,7 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 		$response = $this->run_blocks_lookup();
 
 		$this->assertSame( 'No delivery or dropoff options available.', $response['data']['message'] );
-		$this->assertSame( 1, $this->api_calls );
+		$this->assertNotEmpty( $this->http->paths, 'The lookup must reach PostNL.' );
 	}
 
 	/**
@@ -640,7 +624,7 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 		( new Container( false ) )->postnl_fields();
 		$output = ob_get_clean();
 
-		$this->assertSame( 0, $this->api_calls );
+		$this->assertSame( array(), $this->http->paths );
 		$this->assertSame( '', trim( $output ) );
 	}
 
@@ -741,7 +725,7 @@ class BlocksShippingMethodGateTest extends IntegrationTestCase {
 
 		$this->assertSame( $chosen, WC()->session->get( 'chosen_shipping_methods' ), 'Each package must keep its chosen rate.' );
 		$this->assertNotSame( self::GATE_MESSAGE, $response['data']['message'] );
-		$this->assertSame( 1, $this->api_calls );
+		$this->assertNotEmpty( $this->http->paths, 'The lookup must reach PostNL.' );
 	}
 
 	/**

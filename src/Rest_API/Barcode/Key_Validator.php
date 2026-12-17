@@ -18,7 +18,6 @@ use Postnl\Sdk\Exception\Retry\RetryableExceptionInterface;
 use Postnl\Sdk\Service\Barcode\Response\BarcodesResponseInterface;
 use Postnl\Sdk\Service\Barcode\V4\Request\BarcodeRequest;
 use PostNLWooCommerce\Main;
-use PostNLWooCommerce\Rest_API\SDK\Client_Factory;
 use PostNLWooCommerce\Rest_API\SDK\Logger_Adapter;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -160,7 +159,7 @@ class Key_Validator {
 			}
 		};
 
-		$factory = new Client_Factory( $credentials, new Logger_Adapter( Main::get_logger() ) );
+		$factory = new Key_Check_Client_Factory( $credentials, new Logger_Adapter( Main::get_logger() ) );
 
 		return $factory->build( $api_key, $is_sandbox );
 	}

@@ -117,7 +117,7 @@ class ZonosCustomsReferencesTest extends IntegrationTestCase {
 	public function test_catalog_item_id_is_saved_on_a_variation(): void {
 		$variation = $this->variation( '', '' );
 
-		$_POST = array( Single::EXTERNAL_PRODUCT_REFERENCE_FIELD => array( 3 => 'catalog_item_variation' ) );
+		$_POST = array( Single::VARIATION_FIELD_PREFIX . Single::EXTERNAL_PRODUCT_REFERENCE_FIELD => array( 3 => 'catalog_item_variation' ) );
 		$this->product_handler()->save_additional_product_shipping_options( $variation->get_id(), 3 );
 
 		$this->assertSame( 'catalog_item_variation', wc_get_product( $variation->get_id() )->get_meta( Single::EXTERNAL_PRODUCT_REFERENCE_FIELD ) );

@@ -30,6 +30,7 @@ PostNL’s official extension for WooCommerce on WordPress. Manage your national
 ### 5.9.15
 * Fix: Speed up the checkout and the shipping zones screen when many shipping zones use PostNL.
 * Fix: Creating labels in bulk with Label Format A4 could end in a critical error when the orders page was opened while the format was still A6.
+* Fix: PostNL delivery and pickup options showed in the blocks checkout, and were saved to the order, even when a non-PostNL shipping method was selected.
 
 ### 5.9.14
 * Fix: Belgian stores now get delivery options in the Delivery tab.

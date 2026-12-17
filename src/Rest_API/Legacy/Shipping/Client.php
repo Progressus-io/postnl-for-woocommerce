@@ -258,6 +258,8 @@ class Client extends Base {
 	/**
 	 * Check whether the shipment goes to a destination that takes the Zonos customs references.
 	 *
+	 * @since 5.9.16
+	 *
 	 * @return bool
 	 */
 	protected function needs_zonos_references(): bool {

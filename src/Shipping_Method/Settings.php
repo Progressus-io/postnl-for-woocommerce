@@ -580,6 +580,7 @@ class Settings extends \WC_Settings_API {
 				'desc_tip'    => true,
 				'default'     => '',
 				'placeholder' => 'organization_',
+				'for_country' => array( 'NL', 'BE' ),
 			),
 
 			'printer_email_title'             => array(
@@ -2030,6 +2031,8 @@ class Settings extends \WC_Settings_API {
 
 	/**
 	 * Get the Zonos organization ID sent as the customs ExternalAccountReference.
+	 *
+	 * @since 5.9.16
 	 *
 	 * @return string
 	 */

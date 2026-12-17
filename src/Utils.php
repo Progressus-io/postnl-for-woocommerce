@@ -1189,6 +1189,8 @@ class Utils {
 	/**
 	 * Check whether a destination needs the Zonos customs references (United States and Puerto Rico).
 	 *
+	 * @since 5.9.16
+	 *
 	 * @param string $country_code Destination country code.
 	 *
 	 * @return bool
@@ -1199,6 +1201,8 @@ class Utils {
 
 	/**
 	 * Get the Zonos catalog item ID of a product, falling back to the parent for a variation.
+	 *
+	 * @since 5.9.16
 	 *
 	 * @param \WC_Product $product Product or variation.
 	 *

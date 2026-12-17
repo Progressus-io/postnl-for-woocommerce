@@ -11,9 +11,9 @@
  * Requires Plugins: woocommerce
  * Requires PHP: 7.4
  * Requires at least: 6.7
- * Tested up to: 7.1
+ * Tested up to: 7.2
  * WC requires at least: 10.2
- * WC tested up to: 11.1
+ * WC tested up to: 11.4
  * Text Domain: postnl-for-woocommerce
  * Domain Path: /languages/
  *

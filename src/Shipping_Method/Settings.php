@@ -575,7 +575,8 @@ class Settings extends \WC_Settings_API {
 			'zonos_account_reference'         => array(
 				'title'       => esc_html__( 'Zonos Organization ID', 'postnl-for-woocommerce' ),
 				'type'        => 'text',
-				'description' => esc_html__( 'Your organization ID from your Zonos account, for example organization_0rpnhtfz8kkfc. It is sent with shipments to the United States and Puerto Rico.', 'postnl-for-woocommerce' ),
+				// translators: %s is an example Zonos organization ID.
+				'description' => sprintf( esc_html__( 'Your organization ID from your Zonos account, for example %s. It is sent with shipments to the United States and Puerto Rico.', 'postnl-for-woocommerce' ), 'organization_0rpnhtfz8kkfc' ),
 				'desc_tip'    => true,
 				'default'     => '',
 				'placeholder' => 'organization_',

@@ -73,7 +73,7 @@ class Single {
 	/**
 	 * Zonos catalog item ID field, sent as the customs ExternalProductReference.
 	 *
-	 * @var external_product_reference_field
+	 * @var string
 	 */
 	const EXTERNAL_PRODUCT_REFERENCE_FIELD = '_postnl_external_product_reference';
 
@@ -154,7 +154,8 @@ class Single {
 				'type'        => 'text',
 				// translators: %s will be replaced by service name.
 				'label'       => sprintf( esc_html__( 'Zonos Catalog Item ID (%s)', 'postnl-for-woocommerce' ), $service ),
-				'description' => esc_html__( 'The catalog item ID of this product in your Zonos account, for example catalog_item_2apygnq7bze2h. It is sent with shipments to the United States and Puerto Rico. A variation without its own ID uses the ID of its parent product.', 'postnl-for-woocommerce' ),
+				// translators: %s is an example Zonos catalog item ID.
+				'description' => sprintf( esc_html__( 'The catalog item ID of this product in your Zonos account, for example %s. It is sent with shipments to the United States and Puerto Rico. A variation without its own ID uses the ID of its parent product.', 'postnl-for-woocommerce' ), 'catalog_item_2apygnq7bze2h' ),
 				'desc_tip'    => 'true',
 				'placeholder' => 'catalog_item_',
 			),

@@ -83,6 +83,7 @@ Follow these instructions (https://www.postnl.nl/Images/aanvragen-api-key-stappe
 
 = 5.9.15 (2026-xx-xx) =
 * Fix: Speed up the checkout and the shipping zones screen when many shipping zones use PostNL.
+* Fix: Creating labels in bulk with Label Format A4 could end in a critical error when the orders page was opened while the format was still A6.
 
 = 5.9.14 (2026-12-02) =
 * Fix: Belgian stores now get delivery options in the Delivery tab.

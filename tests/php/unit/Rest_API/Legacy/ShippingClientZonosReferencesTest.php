@@ -138,6 +138,37 @@ class ShippingClientZonosReferencesTest extends UnitTestCase {
 	}
 
 	/**
+	 * @testdox A variation whose parent product is gone returns an empty string.
+	 */
+	public function test_missing_parent_gives_an_empty_reference(): void {
+		Functions\expect( 'wc_get_product' )->once()->with( 42 )->andReturn( false );
+
+		$this->assertSame( '', Utils::get_external_product_reference( $this->product( '', 42 ) ) );
+	}
+
+	/**
+	 * @testdox A parent's catalog item ID is read trimmed, and a variation's blank one counts as empty.
+	 */
+	public function test_parent_reference_is_trimmed(): void {
+		Functions\expect( 'wc_get_product' )->once()->with( 42 )->andReturn( $this->product( ' catalog_item_parent ', 0 ) );
+
+		$this->assertSame( 'catalog_item_parent', Utils::get_external_product_reference( $this->product( '  ', 42 ) ) );
+	}
+
+	/**
+	 * @testdox A shipment without a receiver country leaves both references out.
+	 */
+	public function test_missing_receiver_country_leaves_both_references_out(): void {
+		$client                      = $this->client( 'US', 'organization_0rpnhtfz8kkfc', array( 'catalog_item_2apygnq7bze2h' ) );
+		$client->item_info->receiver = array();
+
+		$customs = $client->get_customs();
+
+		$this->assertArrayNotHasKey( 'ExternalAccountReference', $customs );
+		$this->assertArrayNotHasKey( 'ExternalProductReference', $customs['Content'][0] );
+	}
+
+	/**
 	 * @testdox The organization ID setting is read trimmed.
 	 */
 	public function test_account_reference_setting_is_trimmed(): void {

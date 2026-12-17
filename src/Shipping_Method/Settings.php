@@ -809,22 +809,16 @@ class Settings extends \WC_Settings_API {
 	/**
 	 * Get the setting field keys that apply to the base country.
 	 *
-	 * The list also depends on whether a legacy API key is stored, because
-	 * get_setting_fields() drops the legacy key fields when they are empty.
-	 *
 	 * @return array
 	 */
 	protected function get_country_field_keys() {
 		$base_country = Utils::get_base_country();
-		$cache_key    = $base_country
-			. '|' . (int) ( '' !== trim( (string) $this->get_option( 'api_keys' ) ) )
-			. '|' . (int) ( '' !== trim( (string) $this->get_option( 'api_keys_sandbox' ) ) );
 
-		if ( ! isset( $this->country_field_keys[ $cache_key ] ) ) {
-			$this->country_field_keys[ $cache_key ] = array_keys( $this->filter_setting_fields( $base_country, false ) );
+		if ( ! isset( $this->country_field_keys[ $base_country ] ) ) {
+			$this->country_field_keys[ $base_country ] = array_keys( $this->filter_setting_fields( $base_country, false ) );
 		}
 
-		return $this->country_field_keys[ $cache_key ];
+		return $this->country_field_keys[ $base_country ];
 	}
 
 	/**

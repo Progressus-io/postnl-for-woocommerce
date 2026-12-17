@@ -89,6 +89,18 @@ class ZonosVariableProductFormTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox The Shipping tab shows the Zonos field with its label and the note on the parent fallback.
+	 */
+	public function test_field_is_shown_with_its_label_and_tip(): void {
+		ob_start();
+		$this->handler()->additional_product_shipping_options();
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'Zonos Catalog Item ID (PostNL)', $html );
+		$this->assertStringContainsString( 'A variation without its own ID uses the ID of its parent product.', $html );
+	}
+
+	/**
 	 * @testdox The parent's catalog item ID is saved when the Variations tab was not opened.
 	 */
 	public function test_parent_id_is_saved_without_the_variation_fields(): void {

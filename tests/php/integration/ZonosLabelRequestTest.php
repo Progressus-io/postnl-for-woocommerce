@@ -210,6 +210,22 @@ class ZonosLabelRequestTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox The settings screen shows the Zonos Organization ID with its label and tip, for $country stores.
+	 * @dataProvider store_country_provider
+	 *
+	 * @param string $country Store country.
+	 */
+	public function test_setting_is_shown_with_its_label_and_tip( string $country ): void {
+		update_option( 'woocommerce_default_country', $country );
+
+		$method = new PostNL();
+		$html   = $method->generate_settings_html( array_intersect_key( $method->get_form_fields(), array( 'zonos_account_reference' => true ) ), false );
+
+		$this->assertStringContainsString( 'name="woocommerce_postnl_zonos_account_reference"', $html );
+		$this->assertMatchesRegularExpression( '/<label[^>]*>\s*Zonos Organization ID <span class="woocommerce-help-tip"[^>]*Your organization ID from your Zonos account/', $html );
+	}
+
+	/**
 	 * Countries the plugin supports stores in.
 	 *
 	 * @return array<string, array{string}>

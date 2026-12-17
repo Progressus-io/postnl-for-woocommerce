@@ -73,12 +73,16 @@ class Single {
 	/**
 	 * Zonos catalog item ID field, sent as the customs ExternalProductReference.
 	 *
+	 * @since 5.9.16
+	 *
 	 * @var string
 	 */
 	const EXTERNAL_PRODUCT_REFERENCE_FIELD = '_postnl_external_product_reference';
 
 	/**
 	 * Prefix of the variation inputs' names.
+	 *
+	 * @since 5.9.16
 	 *
 	 * @var string
 	 */
@@ -262,8 +266,8 @@ class Single {
 			if ( ( '' === $i ) && ! is_array( $_POST[ $name ] ) && 0 === $product->get_parent_id() ) {
 				$product->update_meta_data( $field['id'], sanitize_text_field( wp_unslash( $_POST[ $name ] ) ) );
 			} elseif ( ! ( '' === $i ) && 0 !== $product->get_parent_id() ) {
-				$field_value = ! empty( $_POST[ $name ][ $i ] ) ? $_POST[ $name ][ $i ] : '';
-				$product->update_meta_data( $field['id'], sanitize_text_field( wp_unslash( $field_value ) ) );
+				$field_value = is_array( $_POST[ $name ] ) && ! empty( $_POST[ $name ][ $i ] ) ? sanitize_text_field( wp_unslash( $_POST[ $name ][ $i ] ) ) : '';
+				$product->update_meta_data( $field['id'], $field_value );
 			}
 		}
 

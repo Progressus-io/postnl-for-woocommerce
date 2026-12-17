@@ -256,7 +256,8 @@ class Item_Info extends Base_Info {
 				'sku'              => $product->get_sku(),
 				'item_value'       => 0 !== (int) $item->get_subtotal() ? $item->get_subtotal() : $product->get_regular_price(),
 				'item_description' => $product->get_name(),
-				'item_weight'      => $product->get_weight(),
+				// Customs takes the line total, converted and rounded once in the item_weight sanitizer.
+				'item_weight'      => (float) $product->get_weight() * $item->get_quantity(),
 				'hs_code'          => $hs_code,
 				'origin'           => $origin,
 				'is_adult'         => $is_adult,

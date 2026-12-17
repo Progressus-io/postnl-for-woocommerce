@@ -3,7 +3,7 @@
 	"phpVersion": "8.2",
 	"plugins": [
 		"./tests/php/wp-env/postnl-wp-cli-3-compat",
-		"https://downloads.wordpress.org/plugin/woocommerce.11.3.2.zip",
+		"https://downloads.wordpress.org/plugin/woocommerce.zip",
 		"."
 	],
 	"port": 8979,

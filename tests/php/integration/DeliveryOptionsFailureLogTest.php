@@ -18,11 +18,14 @@ use PostNLWooCommerce\Frontend\Container;
 use PostNLWooCommerce\Rest_API\Legacy\Postcode_Check_Service;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
+use PostNLWooCommerce\Tests\Support\Validated_Api_Key;
 
 /**
  * Exercises the failure log through the classic and blocks delivery options entry points.
  */
 class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
+
+	use Validated_Api_Key;
 
 	/**
 	 * Backup of the settings singleton's loaded option array.
@@ -98,7 +101,7 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 		$settings            = Settings::get_instance();
 		$this->orig_settings = $settings->settings;
 
-		$settings->settings['api_keys']                   = 'test-key';
+		$this->set_validated_api_key( 'test-key' );
 		$settings->settings['environment_mode']           = 'sandbox';
 		$settings->settings['cut_off_time']               = '18:00';
 		$settings->settings['enable_delivery_days']       = 'yes';
@@ -131,6 +134,7 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 		unset( $_REQUEST['post_data'], $_POST['nonce'], $_POST['data'] );
 
 		$this->clear_lookup_failure_throttle();
+		$this->clear_validated_api_key();
 		Settings::get_instance()->settings = $this->orig_settings;
 		foreach ( $this->orig_options as $option => $value ) {
 			update_option( $option, $value );

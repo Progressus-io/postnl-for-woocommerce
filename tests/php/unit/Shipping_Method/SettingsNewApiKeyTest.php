@@ -43,6 +43,7 @@ class SettingsNewApiKeyTest extends UnitTestCase {
 		// Partial mock so the real decision methods run while the low-level key
 		// accessors are stubbed per test.
 		$this->sut = Mockery::mock( Settings::class )->makePartial();
+		$this->sut->shouldReceive( 'get_api_key', 'get_api_key_sandbox' )->andReturn( '' )->byDefault();
 	}
 
 	/**
@@ -269,13 +270,61 @@ class SettingsNewApiKeyTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox build_new_key_status shows the Same-as-old amber state.
+	 * PostNL requires the new key to differ from the old one, so a key that matches
+	 * it reads "Same as old key" whether or not it passed the V4 check.
+	 *
+	 * @testdox build_new_key_status shows a key that matches the old key as Same as old key, never Valid.
+	 * @dataProvider same_key_provider
+	 *
+	 * @param bool   $validated Whether the key passed the V4 check.
+	 * @param string $reason    Persisted failure reason.
 	 */
-	public function test_build_status_same_as_old(): void {
-		$status = $this->sut->build_new_key_status( 'SAMEKEY', 'SAMEKEY', false, false, true, '' );
+	public function test_build_status_same_key_is_same_as_old( bool $validated, string $reason ): void {
+		$status = $this->sut->build_new_key_status( 'SAMEKEY', 'SAMEKEY', $validated, false, true, $reason );
 
 		$this->assertSame( 'Same', $status['header'] );
+		$this->assertSame( 'Same as old key', $status['label'] );
+		$this->assertSame( '#dba617', $status['color'] );
 		$this->assertStringContainsStringIgnoringCase( 'already had', $status['summary'] );
+	}
+
+	/**
+	 * Validated and unvalidated same-as-old keys.
+	 *
+	 * @return array<string, array{bool, string}>
+	 */
+	public static function same_key_provider(): array {
+		return array(
+			'validated'          => array( true, '' ),
+			'rejected'           => array( false, 'invalid' ),
+			'not checked at all' => array( false, '' ),
+		);
+	}
+
+	/**
+	 * @testdox is_api_key_new_validated_value never counts the old key as validated, even with its hash stored.
+	 * @dataProvider old_key_environment_provider
+	 *
+	 * @param bool $is_sandbox Environment to check.
+	 */
+	public function test_validated_value_false_for_the_old_key( bool $is_sandbox ): void {
+		Functions\when( 'get_option' )->justReturn( hash( 'sha256', 'OLDKEY' ) );
+
+		$this->sut->shouldReceive( $is_sandbox ? 'get_api_key_sandbox' : 'get_api_key' )->andReturn( 'OLDKEY' );
+
+		$this->assertFalse( $this->sut->is_api_key_new_validated_value( 'OLDKEY', $is_sandbox ) );
+	}
+
+	/**
+	 * Production and sandbox.
+	 *
+	 * @return array<string, array{bool}>
+	 */
+	public static function old_key_environment_provider(): array {
+		return array(
+			'production' => array( false ),
+			'sandbox'    => array( true ),
+		);
 	}
 
 	/**

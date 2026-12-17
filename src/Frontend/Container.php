@@ -653,9 +653,19 @@ class Container {
 	/**
 	 * Check address by PostNL Checkout Rest API.
 	 *
+	 * Skipped without a validated API key, which is the only key the postcode check
+	 * sends, so the address is neither checked nor marked invalid. A result from an
+	 * earlier check in this session is cleared, so it can't overwrite the new address.
+	 *
 	 * @param Array $post_data Checkout post data.
 	 */
 	public function validated_address( $post_data ) {
+		if ( ! $this->settings->is_api_key_new_validated() ) {
+			WC()->session->__unset( POSTNL_SETTINGS_ID . '_validated_address' );
+			WC()->session->__unset( POSTNL_SETTINGS_ID . '_invalid_address_marker' );
+			return;
+		}
+
 		$response = $this->service_factory()->postcode_check_service()->check( $post_data );
 
 		if ( empty( $response[0] ) ) {

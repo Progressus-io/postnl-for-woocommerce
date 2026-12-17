@@ -12,11 +12,14 @@ namespace PostNLWooCommerce\Tests\Integration;
 use PostNLWooCommerce\Rest_API\Legacy\Postcode_Check_Service;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
+use PostNLWooCommerce\Tests\Support\Validated_Api_Key;
 
 /**
  * The debug log masks the API key while the request still carries it.
  */
 class DebugLogApiKeyTest extends IntegrationTestCase {
+
+	use Validated_Api_Key;
 
 	/**
 	 * API key used by the test.
@@ -53,8 +56,7 @@ class DebugLogApiKeyTest extends IntegrationTestCase {
 		$settings            = Settings::get_instance();
 		$this->orig_settings = $settings->settings;
 
-		$settings->settings['api_keys']         = self::API_KEY;
-		$settings->settings['api_keys_sandbox'] = self::API_KEY;
+		$this->set_validated_api_key( self::API_KEY );
 		$settings->settings['environment_mode'] = 'sandbox';
 		$settings->settings['enable_logging']   = 'yes';
 
@@ -71,6 +73,7 @@ class DebugLogApiKeyTest extends IntegrationTestCase {
 		remove_filter( 'postnl_logger_write_message', array( $this, 'capture_write' ), 10 );
 		remove_filter( 'woocommerce_logger_log_message', '__return_null' );
 
+		$this->clear_validated_api_key();
 		Settings::get_instance()->settings = $this->orig_settings;
 
 		parent::tearDown();

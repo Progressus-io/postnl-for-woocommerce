@@ -12,7 +12,6 @@ namespace PostNLWooCommerce\Tests\Rest_API\V4\Returns;
 use Brain\Monkey\Functions;
 use GuzzleHttp\Psr7\Response;
 use Postnl\Sdk\Client\ClientBuilder;
-use PostNLWooCommerce\Rest_API\Contracts\Smart_Returns_Service_Interface;
 use PostNLWooCommerce\Rest_API\Legacy\Smart_Returns\Item_Info;
 use PostNLWooCommerce\Rest_API\SDK\Client_Factory;
 use PostNLWooCommerce\Rest_API\V4\Returns\Smart_Returns_Service;
@@ -312,21 +311,23 @@ class Smart_Returns_ServiceTest extends UnitTestCase {
 		$this->assertSame( 'png', $result['output_type'] );
 		$this->assertSame( 'image/png', $result['mime'] );
 		$this->assertNotNull( $http->last_request, 'The V4 endpoint must actually be called.' );
-		$this->assertSame( 0, $service->legacy_calls, 'A Dutch order must not run the legacy pipeline.' );
 	}
 
 	/**
-	 * @testdox generate() falls back to the legacy pipeline for a consumer outside NL and BE.
+	 * @testdox generate() refuses a consumer outside NL and BE without calling PostNL.
 	 */
-	public function test_generate_falls_back_outside_nl_and_be(): void {
+	public function test_generate_refuses_outside_nl_and_be(): void {
 		$http    = new Smart_Returns_Succeeding_Http_Client( array() );
 		$service = $this->service( $http );
 
-		$result = $service->generate( $this->order( 'DE' ) );
+		try {
+			$service->generate( $this->order( 'DE' ) );
+			$this->fail( 'A consumer outside NL and BE must be refused.' );
+		} catch ( \Exception $e ) {
+			$this->assertStringContainsString( 'only available for orders to the Netherlands and Belgium', $e->getMessage() );
+		}
 
-		$this->assertSame( array( 'legacy-pipeline' => true ), $result );
-		$this->assertSame( 1, $service->legacy_calls );
-		$this->assertNull( $http->last_request, 'A consumer outside NL and BE must never reach the V4 endpoint.' );
+		$this->assertNull( $http->last_request, 'A consumer outside NL and BE must never reach PostNL.' );
 	}
 
 	/**
@@ -361,7 +362,6 @@ class Smart_Returns_ServiceTest extends UnitTestCase {
 		$result = $service->generate( $this->order( $consumer_country ) );
 
 		$this->assertSame( 'v4', $result['api_version'] );
-		$this->assertSame( 0, $service->legacy_calls, 'The route must not run the legacy pipeline.' );
 		$this->assertNotNull( $http->last_request, 'The route must reach the V4 endpoint.' );
 
 		return json_decode( (string) $http->last_request->getBody(), true );
@@ -810,39 +810,9 @@ class Smart_Returns_ServiceTest extends UnitTestCase {
 }
 
 /**
- * Service under test with the WooCommerce-bound collaborators replaced: the
- * legacy fallback is recorded instead of run, and the legacy Item_Info is built
- * without touching WordPress.
+ * Service under test with the legacy Item_Info built without touching WordPress.
  */
 class Testable_Smart_Returns_Service extends Smart_Returns_Service {
-
-	/**
-	 * How many times the legacy fallback ran.
-	 *
-	 * @var int
-	 */
-	public $legacy_calls = 0;
-
-	/**
-	 * Record the fallback instead of running the WooCommerce-bound legacy client.
-	 *
-	 * @return Smart_Returns_Service_Interface
-	 */
-	protected function legacy_service(): Smart_Returns_Service_Interface {
-		++$this->legacy_calls;
-
-		return new class() implements Smart_Returns_Service_Interface {
-			/**
-			 * @param \WC_Order $order Order object.
-			 * @return array
-			 */
-			public function generate( \WC_Order $order ): array {
-				unset( $order );
-
-				return array( 'legacy-pipeline' => true );
-			}
-		};
-	}
 
 	/**
 	 * Build the parsed item info without the WooCommerce-bound parent constructor.

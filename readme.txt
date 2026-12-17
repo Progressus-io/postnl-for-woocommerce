@@ -7,7 +7,7 @@ Requires at least: 6.7
 Tested up to: 7.1
 WC requires at least: 10.2
 WC tested up to: 11.1
-Stable tag: 5.9.14
+Stable tag: 5.9.15
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -81,7 +81,7 @@ Follow these instructions (https://www.postnl.nl/Images/aanvragen-api-key-stappe
 
 == Changelog ==
 
-= 5.9.15 (2026-xx-xx) =
+= 5.9.15 (2026-12-17) =
 * Fix: Speed up the checkout and the shipping zones screen when many shipping zones use PostNL.
 * Fix: Creating labels in bulk with Label Format A4 could end in a critical error when the orders page was opened while the format was still A6.
 * Fix: PostNL delivery and pickup options showed in the blocks checkout, and were saved to the order, even when a non-PostNL shipping method was selected.

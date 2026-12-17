@@ -209,7 +209,7 @@ class Service_Factory {
 		}
 
 		if ( ! isset( $this->v4_memos['timeframe'] ) ) {
-			$logger = $this->v4_logger();
+			$logger                      = $this->v4_logger();
 			$this->v4_memos['timeframe'] = new V4_Timeframe_Service(
 				new Client_Factory( $this->settings, $logger ),
 				$this->checkout_settings(),
@@ -237,7 +237,7 @@ class Service_Factory {
 		}
 
 		if ( ! isset( $this->v4_memos['pickup_location'] ) ) {
-			$logger = $this->v4_logger();
+			$logger                            = $this->v4_logger();
 			$this->v4_memos['pickup_location'] = new V4_Pickup_Location_Service(
 				new Client_Factory( $this->settings, $logger ),
 				$this->checkout_settings(),
@@ -265,7 +265,7 @@ class Service_Factory {
 		}
 
 		if ( ! isset( $this->v4_memos['label'] ) ) {
-			$logger = $this->v4_logger();
+			$logger                  = $this->v4_logger();
 			$this->v4_memos['label'] = new V4_Label_Service(
 				new Client_Factory( $this->settings, $logger ),
 				(string) $this->settings->get_api_key_new(),
@@ -291,7 +291,7 @@ class Service_Factory {
 		}
 
 		if ( ! isset( $this->v4_memos['return_label'] ) ) {
-			$logger = $this->v4_logger();
+			$logger                         = $this->v4_logger();
 			$this->v4_memos['return_label'] = new V4_Returns_Service(
 				new Client_Factory( $this->settings, $logger ),
 				(string) $this->settings->get_api_key_new(),

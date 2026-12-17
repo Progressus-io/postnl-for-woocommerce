@@ -137,16 +137,7 @@ class Eligibility {
 			return self::REASON_PICKUP_WITHOUT_LOCATION;
 		}
 
-		// Evening and morning are deliveryWindow services on the same product code, so they
-		// map like any parcel. Morning (characteristic 118, option 007) is PostNL's
-		// "Guaranteed before 10", which labelconfirm refuses without a receiver email
-		// or phone number.
-		$window = (string) ( $signals['delivery_window'] ?? '' );
-
-		if ( 'morning' === $window && empty( $signals['has_contact'] ) ) {
-			return self::REASON_MORNING_WITHOUT_CONTACT;
-		}
-
+		$window      = (string) ( $signals['delivery_window'] ?? '' );
 		$origin      = (string) ( $signals['origin'] ?? '' );
 		$destination = (string) ( $signals['destination'] ?? '' );
 
@@ -162,8 +153,23 @@ class Eligibility {
 		}
 
 		// PostNL has no evening or morning slot within Belgium; production ignores one and makes a standard parcel.
+		// Checked before the contact rule, so a BE morning order is not first asked for an email it can't use.
 		if ( 'BE' === $origin && 'BE' === $destination && in_array( $window, array( 'evening', 'morning' ), true ) ) {
 			return self::REASON_BE_DELIVERY_WINDOW;
+		}
+
+		// Evening and morning are deliveryWindow services on the same product code, so they
+		// map like any parcel. Morning (characteristic 118, option 007) is PostNL's
+		// "Guaranteed before 10", which labelconfirm refuses without a receiver email
+		// or phone number.
+		if ( 'morning' === $window && empty( $signals['has_contact'] ) ) {
+			return self::REASON_MORNING_WITHOUT_CONTACT;
+		}
+
+		// An NL pickup point can't go on an international label, from either store country.
+		// The mapper has no BE origin EU/ROW pickup rows, so this is decided on the route.
+		if ( $is_pickup && $is_international ) {
+			return self::REASON_PICKUP_ABROAD;
 		}
 
 		// The mapper is authoritative: for a combination it marks as having a V4
@@ -173,12 +179,6 @@ class Eligibility {
 		// ships to a home address and a home row never ships to a pickup point.
 		$mapped        = $signals['mapped'] ?? array();
 		$shipment_type = (string) ( $mapped['shipmentType'] ?? '' );
-
-		// The mapper's "needs confirmation" rows are the EU and ROW pickup point, which
-		// production rejects: an NL pickup point can't go on an international label.
-		if ( empty( $mapped['has_v4_equivalent'] ) && V4_Mapper::REASON_NEEDS_CONFIRMATION === ( $mapped['legacy_only_reason'] ?? '' ) ) {
-			return self::REASON_PICKUP_ABROAD;
-		}
 
 		if ( empty( $mapped['has_v4_equivalent'] ) || ! empty( $mapped['deliveryLocation'] ) !== $is_pickup ) {
 			return self::REASON_NO_PRODUCT;

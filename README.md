@@ -4,10 +4,10 @@
 * Tags: woocommerce, PostNL, Labels, Shipping
 * Requires PHP: 8.2
 * Requires at least: 6.7
-* Tested up to: 7.1
+* Tested up to: 7.2
 * WC requires at least: 10.2
-* WC tested up to: 11.1
-* Stable tag: 5.9.14
+* WC tested up to: 11.4
+* Stable tag: 5.9.15
 * License: GPLv2 or later
 * License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -26,6 +26,13 @@ PostNL’s official extension for WooCommerce on WordPress. Manage your national
 3. Go to WooCommerce–>Settings->Shipping and Click the "PostNL" to configure the plugin.
 
 ## Changelog
+
+### 5.9.15
+* Fix: Speed up the checkout and the shipping zones screen when many shipping zones use PostNL.
+* Fix: Creating labels in bulk with Label Format A4 could end in a critical error when the orders page was opened while the format was still A6.
+* Fix: PostNL delivery and pickup options showed in the blocks checkout, and were saved to the order, even when a non-PostNL shipping method was selected.
+* Tweak: The API key banner now shows until a new API key passes the key check, with updated copy from PostNL, also in Dutch for Dutch (Belgium) admins. Remind me later hides it for 24 hours and the dismiss button is gone. It no longer shows on HPOS order edit pages.
+* Tweak: WordPress 7.2 and WooCommerce 11.4 compatibility.
 
 ### 5.9.14
 * Fix: Belgian stores now get delivery options in the Delivery tab.

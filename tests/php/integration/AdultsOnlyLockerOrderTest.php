@@ -25,6 +25,8 @@ use PostNLWooCommerce\Product\Single;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
 
+use function PostNLWooCommerce\postnl;
+
 /**
  * Covers the order-time side of the 18+ cart rule, for the blocks and the classic checkout.
  */
@@ -36,6 +38,13 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 	 * @var array
 	 */
 	private $orig_settings = array();
+
+	/**
+	 * Backup of the shipping settings object the blocks checkout handler reads.
+	 *
+	 * @var array
+	 */
+	private $orig_main_settings = array();
 
 	/**
 	 * Backups of the options changed by setUp().
@@ -129,6 +138,12 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 		$settings->settings['reorder_nl_address']         = 'no';
 		$settings->settings['supported_shipping_methods'] = array( 'flat_rate' );
 
+		// The blocks handler only saves the pickup point for a PostNL-linked method, read from this object.
+		$main_settings            = postnl()->get_shipping_settings();
+		$this->orig_main_settings = $main_settings->settings;
+
+		$main_settings->settings['supported_shipping_methods'] = array( 'flat_rate' );
+
 		$this->orig_post    = $_POST;
 		$this->orig_request = $_REQUEST;
 
@@ -214,7 +229,8 @@ class AdultsOnlyLockerOrderTest extends IntegrationTestCase {
 			$this->zone->delete();
 		}
 
-		Settings::get_instance()->settings = $this->orig_settings;
+		Settings::get_instance()->settings          = $this->orig_settings;
+		postnl()->get_shipping_settings()->settings = $this->orig_main_settings;
 
 		foreach ( $this->orig_options as $option => $value ) {
 			if ( null === $value ) {

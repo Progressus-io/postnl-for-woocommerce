@@ -584,7 +584,7 @@ class EligibilityTest extends UnitTestCase {
 			'pickup point on EU order'   => array( array( 'destination' => 'EU', 'is_pickup' => true, 'pickup_id' => '176227', 'mapped' => $needs_confirmation ), 'a pickup point on an EU order', Eligibility::REASON_PICKUP_ABROAD ),
 			'BE pickup point on EU order' => array( array( 'origin' => 'BE', 'destination' => 'EU', 'is_pickup' => true, 'pickup_id' => '176227', 'mapped' => array( 'has_v4_equivalent' => false ) ), 'a BE store pickup point on an EU order, which has no mapper row', Eligibility::REASON_PICKUP_ABROAD ),
 			'BE domestic morning without a contact' => array( array( 'origin' => 'BE', 'destination' => 'BE', 'delivery_window' => 'morning' ), 'a morning slot from a BE store with no receiver contact', Eligibility::REASON_BE_DELIVERY_WINDOW ),
-			'pickup point on ROW order'  => array( array( 'origin' => 'BE', 'destination' => 'ROW', 'is_pickup' => true, 'pickup_id' => '176227', 'mapped' => $needs_confirmation ), 'a pickup point on a non-EU order', Eligibility::REASON_PICKUP_ABROAD ),
+			'pickup point on ROW order'  => array( array( 'origin' => 'BE', 'destination' => 'ROW', 'is_pickup' => true, 'pickup_id' => '176227', 'mapped' => array( 'has_v4_equivalent' => false ) ), 'a pickup point on a non-EU order', Eligibility::REASON_PICKUP_ABROAD ),
 			'domestic packet'            => array( array( 'mapped' => array( 'has_v4_equivalent' => true, 'shipmentType' => 'packet', 'services' => array(), 'deliveryLocation' => array() ) ), 'a packet, which only ships abroad, on a domestic order', Eligibility::REASON_NO_PRODUCT ),
 		);
 	}

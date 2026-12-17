@@ -718,46 +718,14 @@ class Single extends Base {
 			$email            = $emails['WC_Smart_Return_Email'];
 			$email->recipient = $to;
 
-			if ( 'v4' === ( $response['api_version'] ?? '' ) ) {
-				// V4 retailPrint: show the printcode/barcode image in the email body, no PDF attachment.
-				if ( empty( $response['content'] ) ) {
-					throw new \Exception( esc_html__( 'Printcode could not be found', 'postnl-for-woocommerce' ) );
-				}
-
-				$email->printcode_content = $response['content'];
-				$email->printcode_mime    = $response['mime'] ?? 'image/png';
-				$email->printcode_barcode = (string) ( $response['barcode'] ?? '' );
-			} else {
-				// Legacy: pull the PrintcodeLabel PDF from the response and attach it.
-				$printcode_label_content = null;
-
-				if ( ! empty( $response['ResponseShipments'] ) ) {
-					foreach ( $response['ResponseShipments'] as $shipment ) {
-						if ( empty( $shipment['Labels'] ) ) {
-							continue;
-						}
-
-						foreach ( $shipment['Labels'] as $label ) {
-							if ( isset( $label['Labeltype'] ) && 'PrintcodeLabel' === $label['Labeltype'] ) {
-								$printcode_label_content = $label['Content'];
-								break 2;
-							}
-						}
-					}
-				}
-
-				if ( ! $printcode_label_content ) {
-					throw new \Exception( esc_html__( 'The Smart Return printcode could not be found.', 'postnl-for-woocommerce' ) );
-				}
-
-				$upload_dir = wp_upload_dir();
-				$file_path  = $upload_dir['path'] . '/printcode_label.pdf';
-
-				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Writing the PostNL printcode PDF returned base64-encoded by the API.
-				file_put_contents( $file_path, base64_decode( $printcode_label_content ) );
-
-				$email->attachment = $file_path;
+			// V4 retailPrint: show the printcode/barcode image in the email body, no PDF attachment.
+			if ( empty( $response['content'] ) ) {
+				throw new \Exception( esc_html__( 'Printcode could not be found', 'postnl-for-woocommerce' ) );
 			}
+
+			$email->printcode_content = $response['content'];
+			$email->printcode_mime    = $response['mime'] ?? 'image/png';
+			$email->printcode_barcode = (string) ( $response['barcode'] ?? '' );
 
 			$is_successful = $email->trigger( $order_id );
 

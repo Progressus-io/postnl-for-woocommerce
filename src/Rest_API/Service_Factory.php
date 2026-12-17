@@ -177,8 +177,8 @@ class Service_Factory {
 	/**
 	 * Return the barcode service.
 	 *
-	 * Only the label hand-offs that V4\Label\Service still sends to the legacy
-	 * pipeline request a standalone barcode; a V4 label carries its own.
+	 * Used only by the standalone barcode helpers in Order\Base; a V4 label
+	 * carries its own barcode.
 	 *
 	 * @return Barcode_Service_Interface
 	 */
@@ -333,7 +333,7 @@ class Service_Factory {
 		}
 
 		if ( ! isset( $this->v4_memos['smart_returns'] ) ) {
-			$logger = $this->v4_logger();
+			$logger                          = $this->v4_logger();
 			$this->v4_memos['smart_returns'] = new V4_Smart_Returns_Service(
 				new Client_Factory( $this->settings, $logger ),
 				(string) $this->settings->get_api_key_new(),

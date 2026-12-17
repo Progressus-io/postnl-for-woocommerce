@@ -40,8 +40,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * activation call and — for the consumer — "only the printcode, not a PDF". PostNL
  * picks the return product from the sender and receiver countries, so no product
  * code is sent. Belgian stores return to their home address only, as business
- * reply numbers exist for NL stores alone. Consumers in other countries fall back
- * to the untouched legacy Smart Returns pipeline.
+ * reply numbers exist for NL stores alone. Consumers in other countries are refused.
  *
  * Unlike the outbound return-label service this does not extend Order\Base or
  * write to order meta: a Smart Return produces an email-only printcode, exactly

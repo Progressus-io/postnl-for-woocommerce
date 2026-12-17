@@ -93,6 +93,27 @@ class BeStoreAdultsOnlyOrderTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox A BE store's 18+ order to an NL pickup point gets no ID check pre-selected, since that route has no age-check product.
+	 */
+	public function test_be_store_adult_order_to_nl_pickup_point_does_not_preselect_id_check(): void {
+		$this->use_store( 'BE' );
+		$order = $this->make_order( 'NL', true, array( 'dropoff_points' => 'PNPNL-01-176227' ) );
+
+		$this->assertTrue( Utils::is_adults_only_order( $order ) );
+		$this->assertArrayNotHasKey( 'id_check', $this->default_options( $order ) );
+	}
+
+	/**
+	 * @testdox An NL store's 18+ order to an NL pickup point keeps the ID check pre-selected.
+	 */
+	public function test_nl_store_adult_order_to_nl_pickup_point_preselects_id_check(): void {
+		$this->use_store( 'NL' );
+		$order = $this->make_order( 'NL', true, array( 'dropoff_points' => 'PNPNL-01-176227' ) );
+
+		$this->assertSame( array( 'id_check' => 'yes' ), $this->default_options( $order ) );
+	}
+
+	/**
 	 * @testdox A BE store's 18+ order to NL resolves to product 4895 and is sent on V4 with minimalAgeCheck 18+.
 	 */
 	public function test_be_store_adult_order_to_nl_maps_to_4895_with_age_check(): void {
@@ -186,11 +207,12 @@ class BeStoreAdultsOnlyOrderTest extends IntegrationTestCase {
 	/**
 	 * Create an order with one physical product, optionally marked 18+.
 	 *
-	 * @param string $country Shipping country.
-	 * @param bool   $adult   Whether the product is adults-only.
+	 * @param string $country  Shipping country.
+	 * @param bool   $adult    Whether the product is adults-only.
+	 * @param array  $frontend Checkout selection stored on the order, such as a pickup point.
 	 * @return \WC_Order
 	 */
-	private function make_order( string $country, bool $adult ): \WC_Order {
+	private function make_order( string $country, bool $adult, array $frontend = array() ): \WC_Order {
 		$product = new \WC_Product_Simple();
 		$product->set_name( 'Widget' );
 		$product->set_regular_price( '10' );
@@ -211,6 +233,9 @@ class BeStoreAdultsOnlyOrderTest extends IntegrationTestCase {
 		$order->set_shipping_postcode( 'NL' === $country ? '1234AB' : '2000' );
 		$order->set_shipping_country( $country );
 		$order->update_meta_data( '_shipping_house_number', '9' );
+		if ( ! empty( $frontend ) ) {
+			$order->update_meta_data( '_postnl_order_metadata', array( 'frontend' => $frontend ) );
+		}
 		$order->add_product( $product, 1 );
 		$order->save();
 		$this->post_ids[] = $order->get_id();

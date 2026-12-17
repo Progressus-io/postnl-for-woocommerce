@@ -204,7 +204,8 @@ abstract class Base {
 			return $default_options;
 		}
 
-		if ( Utils::is_adults_only_order( $order ) ) {
+		// Only where the route has an age-check product: a BE store's NL pickup point has none.
+		if ( Utils::is_adults_only_order( $order ) && in_array( 'id_check', $this->get_available_options( $order ), true ) ) {
 			return array( 'id_check' => 'yes' );
 		}
 

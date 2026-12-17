@@ -5,28 +5,26 @@
 
 	var config = window.postnlNewApiKeyBanner;
 
-	function send( $banner, mode ) {
+	/**
+	 * Hide the banner for 24 hours for the current user.
+	 *
+	 * @param {Event} e Click event.
+	 */
+	$( document ).on( 'click', '.postnl-new-api-key-remind', function ( e ) {
+		var $banner = $( this ).closest( '.postnl-new-api-key-banner' );
+
+		e.preventDefault();
+
 		$.post(
 			config.ajaxUrl,
 			{
 				action: config.action,
-				nonce: $banner.data( 'nonce' ),
-				mode: mode
+				nonce: $banner.data( 'nonce' )
 			}
 		).always( function () {
 			$banner.fadeOut( 200, function () {
 				$( this ).remove();
 			} );
 		} );
-	}
-
-	$( document ).on( 'click', '.postnl-new-api-key-remind', function ( e ) {
-		e.preventDefault();
-		send( $( this ).closest( '.postnl-new-api-key-banner' ), 'remind' );
-	} );
-
-	$( document ).on( 'click', '.postnl-new-api-key-dismiss', function ( e ) {
-		e.preventDefault();
-		send( $( this ).closest( '.postnl-new-api-key-banner' ), 'dismiss' );
 	} );
 } )( jQuery );

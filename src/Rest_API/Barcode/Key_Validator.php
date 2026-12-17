@@ -99,6 +99,8 @@ class Key_Validator {
 	 * check is handed the values under test instead of the stored settings. The
 	 * request and response go to the PostNL log through the SDK logger.
 	 *
+	 * @since 6.0.0
+	 *
 	 * @param string $api_key       The API key to test.
 	 * @param string $customer_code Customer code to send.
 	 * @param string $customer_num  Customer number to send.
@@ -170,6 +172,8 @@ class Key_Validator {
 	 * A response without a barcode means PostNL never minted one, so there is no
 	 * proof the key works: that reads as "could not check", not as a bad key.
 	 *
+	 * @since 6.0.0
+	 *
 	 * @param BarcodesResponseInterface $response SDK barcode response.
 	 *
 	 * @return string One of the REASON_* slugs.
@@ -193,6 +197,8 @@ class Key_Validator {
 	 * understood the request and refused it, most often because the customer details
 	 * do not go with this key. Anything else, such as a response the SDK could not
 	 * read, gave no verdict on the key.
+	 *
+	 * @since 6.0.0
 	 *
 	 * @param \Throwable $e Exception thrown by the SDK call.
 	 *

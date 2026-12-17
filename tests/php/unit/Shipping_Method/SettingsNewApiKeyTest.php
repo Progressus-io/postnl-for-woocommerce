@@ -353,14 +353,15 @@ class SettingsNewApiKeyTest extends UnitTestCase {
 	}
 
 	/**
-	 * @testdox build_new_key_status invalid copy names the old key when one is in use.
+	 * @testdox build_new_key_status invalid copy says no key works even when an old key is stored, since the old key no longer connects.
 	 */
 	public function test_build_status_invalid_with_old_key(): void {
 		$status = $this->sut->build_new_key_status( 'NEWKEY', 'OLDKEY', false, false, true, 'invalid' );
 
 		$this->assertSame( 'Entered', $status['header'] );
 		$this->assertStringContainsStringIgnoringCase( 'rejected', $status['summary'] );
-		$this->assertStringContainsStringIgnoringCase( 'still using your old key', $status['summary'] );
+		$this->assertStringContainsStringIgnoringCase( 'no working key', $status['summary'] );
+		$this->assertStringNotContainsStringIgnoringCase( 'old key', $status['summary'] );
 	}
 
 	/**

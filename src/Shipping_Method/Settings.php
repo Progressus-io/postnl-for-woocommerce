@@ -1202,7 +1202,7 @@ class Settings extends \WC_Settings_API {
 			case 'Entered':
 				return array_merge(
 					array( 'header' => $header ),
-					$this->get_new_key_invalid_copy( $reason, $has_old, $link )
+					$this->get_new_key_invalid_copy( $reason, $link )
 				);
 
 			default:
@@ -1241,20 +1241,16 @@ class Settings extends \WC_Settings_API {
 	 * Label, colour, summary and description for an entered key that is not in
 	 * use, per reason. Only a genuine rejection is red "Not valid"; an outage, a
 	 * mismatch or missing details read as amber "could not check", so an outage
-	 * never tells the merchant their key is invalid. Whether an old key is still
-	 * carrying the plugin is passed in rather than re-read, so the copy is correct
-	 * on a fresh install (where nothing is in use).
+	 * never tells the merchant their key is invalid. A stored old key no longer
+	 * connects to PostNL, so every reason ends with "no working key".
 	 *
-	 * @param string $reason  One of the Key_Validator REASON_* slugs.
-	 * @param bool   $has_old Whether a usable old key is still stored.
-	 * @param string $link    Self Service link markup.
+	 * @param string $reason One of the Key_Validator REASON_* slugs.
+	 * @param string $link   Self Service link markup.
 	 *
 	 * @return array{label:string,color:string,summary:string,description:string}
 	 */
-	protected function get_new_key_invalid_copy( $reason, $has_old, $link ) {
-		$tail = $has_old
-			? __( ' The plug-in is still using your old key.', 'postnl-for-woocommerce' )
-			: __( ' The plug-in has no working key to connect with yet.', 'postnl-for-woocommerce' );
+	protected function get_new_key_invalid_copy( $reason, $link ) {
+		$tail = __( ' The plug-in has no working key to connect with yet.', 'postnl-for-woocommerce' );
 
 		switch ( $reason ) {
 			case Key_Validator::REASON_REJECTED:

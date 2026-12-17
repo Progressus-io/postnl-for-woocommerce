@@ -1,5 +1,5 @@
 {
-	"core": "WordPress/WordPress#7.0",
+	"core": "WordPress/WordPress#7.2",
 	"phpVersion": "8.2",
 	"plugins": [
 		"./tests/php/wp-env/postnl-wp-cli-3-compat",

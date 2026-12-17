@@ -7,13 +7,13 @@
  * Author URI: https://postnl.post/
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
- * Version: 5.9.14
+ * Version: 5.9.15
  * Requires Plugins: woocommerce
  * Requires PHP: 7.4
  * Requires at least: 6.7
- * Tested up to: 7.1
+ * Tested up to: 7.2
  * WC requires at least: 10.2
- * WC tested up to: 11.1
+ * WC tested up to: 11.4
  * Text Domain: postnl-for-woocommerce
  * Domain Path: /languages/
  *

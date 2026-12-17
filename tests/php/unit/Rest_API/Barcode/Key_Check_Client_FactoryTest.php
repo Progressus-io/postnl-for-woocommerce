@@ -28,19 +28,29 @@ class Key_Check_Client_FactoryTest extends UnitTestCase {
 	 */
 	private function builder(): ClientBuilder {
 		$settings = new class() {
+			/**
+			 * Customer number.
+			 *
+			 * @return string
+			 */
 			public function get_customer_num() {
 				return '11223344';
 			}
 
+			/**
+			 * Customer code.
+			 *
+			 * @return string
+			 */
 			public function get_customer_code() {
 				return 'DEVC';
 			}
 		};
 
-		$factory = new Spy_Key_Check_Client_Factory( $settings );
-		$factory->build( 'NEWKEY-123', true );
+		$sut = new Spy_Key_Check_Client_Factory( $settings );
+		$sut->build( 'NEWKEY-123', true );
 
-		return $factory->captured_builder;
+		return $sut->captured_builder;
 	}
 
 	/**
@@ -69,10 +79,8 @@ class Key_Check_Client_FactoryTest extends UnitTestCase {
 
 		$this->assertInstanceOf( GuzzleClient::class, $http );
 
-		$config = ( new ReflectionProperty( GuzzleClient::class, 'config' ) )->getValue( $http );
-
-		$this->assertSame( Key_Check_Client_Factory::TIMEOUT, (float) $config['timeout'] );
-		$this->assertSame( Key_Check_Client_Factory::CONNECT_TIMEOUT, (float) $config['connect_timeout'] );
+		$this->assertSame( Key_Check_Client_Factory::TIMEOUT, (float) $http->getConfig( 'timeout' ) );
+		$this->assertSame( Key_Check_Client_Factory::CONNECT_TIMEOUT, (float) $http->getConfig( 'connect_timeout' ) );
 	}
 }
 

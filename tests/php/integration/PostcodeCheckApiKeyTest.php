@@ -150,6 +150,29 @@ class PostcodeCheckApiKeyTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox Without a validated API key an earlier check result in the session is cleared, so it can't overwrite a new address.
+	 */
+	public function test_skipped_postcode_check_clears_an_earlier_result(): void {
+		Settings::get_instance()->settings['api_keys_sandbox_new'] = 'UNCHECKED-KEY';
+		WC()->session->set(
+			POSTNL_SETTINGS_ID . '_validated_address',
+			array(
+				'city'                      => 'Utrecht',
+				'street'                    => 'Oudegracht',
+				'house_number'              => '1',
+				'ship_to_different_address' => false,
+			)
+		);
+		WC()->session->set( POSTNL_SETTINGS_ID . '_invalid_address_marker', true );
+
+		( new Container( false ) )->validated_address( $this->post_data() );
+
+		$this->assertCount( 0, $this->sent_headers );
+		$this->assertNull( WC()->session->get( POSTNL_SETTINGS_ID . '_validated_address' ) );
+		$this->assertNull( WC()->session->get( POSTNL_SETTINGS_ID . '_invalid_address_marker' ) );
+	}
+
+	/**
 	 * @testdox With a validated API key the checkout runs the postcode check.
 	 */
 	public function test_checkout_runs_postcode_check_with_validated_key(): void {

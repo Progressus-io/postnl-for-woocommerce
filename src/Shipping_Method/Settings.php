@@ -904,6 +904,8 @@ class Settings extends \WC_Settings_API {
 	/**
 	 * The original (pre-migration) API key for a given environment.
 	 *
+	 * @since 6.0.0
+	 *
 	 * @param bool|null $is_sandbox Environment to read, or null for the current one.
 	 *
 	 * @return string

@@ -52,6 +52,10 @@ class Client extends Base implements Postcode_Check_Service_Interface {
 
 	/**
 	 * Send the validated API key only, never the old one.
+	 *
+	 * @since 6.0.0
+	 *
+	 * @return void
 	 */
 	public function set_api_key() {
 		$this->api_key = $this->settings->is_api_key_new_validated() ? $this->settings->get_api_key_new() : '';

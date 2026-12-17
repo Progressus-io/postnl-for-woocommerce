@@ -1,5 +1,10 @@
 *** PostNL for WooCommerce ***
 
+= 5.9.16 (2026-xx-xx) =
+* Add: Zonos Organization ID setting and Zonos Catalog Item ID product field, sent as ExternalAccountReference and ExternalProductReference on labels to the United States and Puerto Rico.
+* Fix: The customs weight of each order line on non-EU labels is now the line total (product weight times quantity) instead of the weight of one item.
+* Fix: The PostNL fields of a variable product were not saved when the Variations tab was opened before clicking Update.
+
 = 5.9.15 (2026-12-17) =
 * Fix: Speed up the checkout and the shipping zones screen when many shipping zones use PostNL.
 * Fix: Creating labels in bulk with Label Format A4 could end in a critical error when the orders page was opened while the format was still A6.

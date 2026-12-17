@@ -239,6 +239,9 @@ class Item_Info extends Base_Info {
 		// Check mailbox weight limit.
 		$this->check_insurance_amount_limit( $this->api_args['backend_data'], $order->get_subtotal() );
 
+		// The catalog item IDs are only sent to the US and Puerto Rico, so other labels skip the lookup.
+		$needs_zonos_item_ids = Utils::is_zonos_customs_destination( $this->api_args['shipping_address']['country'] ?? '' );
+
 		foreach ( $order->get_items() as $item_id => $item ) {
 			$product = $item->get_product();
 
@@ -261,7 +264,7 @@ class Item_Info extends Base_Info {
 				'hs_code'          => $hs_code,
 				'origin'           => $origin,
 				'is_adult'         => $is_adult,
-				'zonos_item_id'    => Utils::get_external_product_reference( $product ),
+				'zonos_item_id'    => $needs_zonos_item_ids ? Utils::get_external_product_reference( $product ) : '',
 			);
 
 			$this->api_args['order_details']['contents'][] = $content;

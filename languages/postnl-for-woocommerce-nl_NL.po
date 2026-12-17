@@ -38,19 +38,19 @@ msgstr ""
 msgid "https://postnl.post/"
 msgstr ""
 
-#: src/Checkout_Blocks/Extend_Block_Core.php:89
-#: src/Frontend/Container.php:566
+#: src/Checkout_Blocks/Extend_Block_Core.php:99
+#: src/Frontend/Container.php:665
 msgid "This is not a valid address!"
 msgstr "Dit is geen geldig adres!"
 
-#: src/Checkout_Blocks/Extend_Block_Core.php:104
+#: src/Checkout_Blocks/Extend_Block_Core.php:114
 #: src/Frontend/Checkout_Fields.php:65
 #: src/Frontend/Checkout_Fields.php:66
-#: src/Order/Single.php:546
+#: src/Order/Single.php:547
 msgid "House number"
 msgstr "Huisnummer"
 
-#: src/Checkout_Blocks/Extend_Block_Core.php:454
+#: src/Checkout_Blocks/Extend_Block_Core.php:484
 msgid "Postcode or house number is missing."
 msgstr ""
 
@@ -75,12 +75,12 @@ msgid "Pick up at PostNL-point"
 msgstr "Ophalen bij PostNL-punt"
 
 #: src/Frontend/Base.php:171
-#: src/Order/Single.php:335
+#: src/Order/Single.php:336
 msgid "Date:"
 msgstr "Datum:"
 
 #: src/Frontend/Base.php:175
-#: src/Order/Single.php:339
+#: src/Order/Single.php:340
 msgid "Time:"
 msgstr "Tijd:"
 
@@ -119,7 +119,7 @@ msgstr "Bezorgdagen"
 #: src/Frontend/Container.php:141
 #: src/Frontend/Dropoff_Points.php:52
 #: build/postnl-container-frontend.js:1
-#: client/checkout/postnl-container/block.js:283
+#: client/checkout/postnl-container/block.js:284
 msgid "Pickup"
 msgstr "Ophalen"
 
@@ -130,7 +130,7 @@ msgstr "Kies a.u.b. de bezorgdag!"
 #: src/Frontend/Delivery_Day.php:115
 #: src/Shipping_Method/Settings.php:370
 #: build/postnl-container-frontend.js:1
-#: client/checkout/postnl-container/block.js:282
+#: client/checkout/postnl-container/block.js:283
 msgid "Delivery"
 msgstr "Bezorgdagen"
 
@@ -195,7 +195,7 @@ msgstr "Ophalen bij PostNL Punt"
 
 #: src/Helper/Mapping.php:42
 #: src/Shipping_Method/Settings.php:671
-#: src/Utils.php:622
+#: src/Utils.php:706
 msgid "Standard Shipment Belgium"
 msgstr "Standaardzending België"
 
@@ -206,13 +206,13 @@ msgstr "Ophalen bij PostNL België"
 #: src/Helper/Mapping.php:48
 #: src/Helper/Mapping.php:53
 #: src/Helper/Mapping.php:54
-#: src/Order/Bulk.php:526
+#: src/Order/Bulk.php:536
 msgid "EU Parcel"
 msgstr "Europese zending"
 
 #: src/Helper/Mapping.php:49
 #: src/Helper/Mapping.php:55
-#: src/Order/Bulk.php:527
+#: src/Order/Bulk.php:537
 msgid "Non-EU Shipment"
 msgstr "Non-EU bezorging"
 
@@ -220,152 +220,152 @@ msgstr "Non-EU bezorging"
 msgid "Belgium Domestic"
 msgstr "België binnenland"
 
-#: src/Main.php:401
+#: src/Main.php:459
 msgid "PostNL plugin requires WooCommerce to be installed and activated!"
 msgstr "De PostNL plugin vereist het installeren en activeren van WooCommerce!"
 
-#: src/Main.php:414
+#: src/Main.php:472
 msgid "PostNL plugin requires store country to be Netherlands (NL) or Belgium (BE)!"
 msgstr "De PostNL plugin vereist een winkellocatie in Nederland of België!"
 
-#: src/Main.php:492
+#: src/Main.php:550
 msgid "Postnl Checkout Blocks"
 msgstr ""
 
-#: src/Main.php:511
+#: src/Main.php:569
 msgid "Leave a review"
 msgstr "Laat een beoordeling achter"
 
-#: src/Main.php:531
+#: src/Main.php:589
 msgid "Settings"
 msgstr ""
 
-#: src/Order/Base.php:245
+#: src/Order/Base.php:246
 msgid "ID Check (18+): "
 msgstr "Leeftijdscheck (18+): "
 
-#: src/Order/Base.php:257
+#: src/Order/Base.php:258
 msgid "Insured Shipping: "
 msgstr "Verzekerd verzenden: "
 
-#: src/Order/Base.php:269
+#: src/Order/Base.php:270
 msgid "Insured Plus: "
 msgstr "Verzekerd Plus: "
 
-#: src/Order/Base.php:281
+#: src/Order/Base.php:282
 msgid "Return if no answer: "
 msgstr "Retour bij geen gehoor: "
 
-#: src/Order/Base.php:293
+#: src/Order/Base.php:294
 msgid "Signature on Delivery: "
 msgstr "Handtekening voor ontvangst: "
 
-#: src/Order/Base.php:305
+#: src/Order/Base.php:306
 msgid "Only Home Address: "
 msgstr "Alleen huisadres: "
 
-#: src/Order/Base.php:341
+#: src/Order/Base.php:342
 msgid "Packets: "
 msgstr "Pakje: "
 
-#: src/Order/Base.php:353
+#: src/Order/Base.php:354
 msgid "Mailbox Packet (International): "
 msgstr "Brievenbuspakje (Internationaal): "
 
-#: src/Order/Base.php:365
+#: src/Order/Base.php:366
 msgid "Track & Trace: "
 msgstr "Track & Trace: "
 
-#: src/Order/Base.php:377
+#: src/Order/Base.php:378
 msgid "Delivery code at the door: "
 msgstr "Bezorgcode aan de deur: "
 
-#: src/Order/Base.php:395
-#: src/Order/Bulk.php:444
+#: src/Order/Base.php:396
+#: src/Order/Bulk.php:454
 msgid "Number of Labels: "
 msgstr "Aantal labels: "
 
-#: src/Order/Base.php:426
-#: src/Order/Bulk.php:463
+#: src/Order/Base.php:427
+#: src/Order/Bulk.php:473
 msgid "Create Return Label: "
 msgstr "Creëer retourlabel: "
 
-#: src/Order/Base.php:441
-#: src/Order/Bulk.php:475
+#: src/Order/Base.php:442
+#: src/Order/Bulk.php:485
 msgid "Start position printing label: "
 msgstr "Startpositie printen van labels "
 
-#: src/Order/Base.php:445
-#: src/Order/Bulk.php:481
+#: src/Order/Base.php:446
+#: src/Order/Bulk.php:491
 msgid "Top Left"
 msgstr "Linksboven"
 
-#: src/Order/Base.php:446
-#: src/Order/Bulk.php:482
+#: src/Order/Base.php:447
+#: src/Order/Bulk.php:492
 msgid "Top Right"
 msgstr "Rechtsboven"
 
-#: src/Order/Base.php:447
-#: src/Order/Bulk.php:483
+#: src/Order/Base.php:448
+#: src/Order/Bulk.php:493
 msgid "Bottom Left"
 msgstr "Linksonder"
 
-#: src/Order/Base.php:448
-#: src/Order/Bulk.php:484
+#: src/Order/Base.php:449
+#: src/Order/Bulk.php:494
 msgid "Bottom Right"
 msgstr "Rechtsonder"
 
-#: src/Order/Base.php:580
-#: src/Order/Base.php:798
-#: src/Order/Single.php:522
-#: src/Order/Single.php:627
-#: src/Order/Single.php:698
+#: src/Order/Base.php:582
+#: src/Order/Base.php:805
+#: src/Order/Single.php:523
+#: src/Order/Single.php:628
+#: src/Order/Single.php:699
 msgid "Order does not exist!"
 msgstr "Deze order bestaat niet!"
 
-#: src/Order/Base.php:897
+#: src/Order/Base.php:904
 msgid "Cannot create the barcode."
 msgstr "Kan geen barcode genereren."
 
-#: src/Order/Base.php:1114
+#: src/Order/Base.php:1121
 msgid "Cannot create return barcode."
 msgstr "Kan geen retourbarcode genereren."
 
-#: src/Order/Base.php:1312
+#: src/Order/Base.php:1319
 msgid "There are no files to merge."
 msgstr ""
 
-#: src/Order/Base.php:1316
+#: src/Order/Base.php:1323
 msgid "\"Imagick\" must be installed on the server to merge png files."
 msgstr ""
 
-#: src/Order/Base.php:1419
-#: src/Order/Base.php:1550
+#: src/Order/Base.php:1426
+#: src/Order/Base.php:1557
 #: src/Rest_API/V4/Label/Service.php:541
 msgid "Cannot create the label. Label content is missing"
 msgstr "Kan geen label creëren, label-inhoud ontbreekt"
 
-#: src/Order/Base.php:1466
+#: src/Order/Base.php:1473
 #: src/Rest_API/V4/Returns/Service.php:347
 msgid "Cannot create the return label. Label content is missing"
 msgstr "Kan geen retourlabel creëren, label-inhoud ontbreekt"
 
-#: src/Order/Base.php:1513
+#: src/Order/Base.php:1520
 msgid "Cannot create the letterbox. Label content is missing"
 msgstr "Kan geen brievenbuspakje creëren, label-inhoud ontbreekt"
 
-#: src/Order/Base.php:1544
+#: src/Order/Base.php:1551
 msgid "Cannot create the label. Barcode data is missing"
 msgstr "Kan geen label creëren, barcode-informatie ontbreekt"
 
 #. translators: %s the current service.
-#: src/Order/Base.php:1679
+#: src/Order/Base.php:1686
 #, php-format
 msgid "%s Tracking Number: {tracking-link}"
 msgstr "%s Barcode: {tracking-link}"
 
 #: src/Order/Bulk.php:89
-#: src/Order/Bulk.php:656
+#: src/Order/Bulk.php:668
 msgid "PostNL Create Label"
 msgstr "PostNL label aanmaken"
 
@@ -380,65 +380,65 @@ msgid "Order #%1$d already has a label."
 msgstr "Label voor order  #%1$d reeds aangemaakt."
 
 #. Translators: %1$d is the order ID.
-#: src/Order/Bulk.php:179
+#: src/Order/Bulk.php:189
 #, php-format
 msgid "Order #%1$d is from another shipping zone."
 msgstr "Order  #%1$d behoort tot een andere verzendzone."
 
 #. translators: %1$s is anchor tag opener. %2$s is anchor tag closer.
-#: src/Order/Bulk.php:274
+#: src/Order/Bulk.php:284
 #, php-format
 msgid "Bulk PostNL labels file created - %1$sdownload file%2$s"
 msgstr "Bulkactie voltooid - %1$sbestand downloaden%2$s"
 
-#: src/Order/Bulk.php:280
+#: src/Order/Bulk.php:290
 msgid "Could not create bulk PostNL label file, download individually."
 msgstr "Bulkactie kan niet worden uitgevoerd, download individuele labels."
 
-#: src/Order/Bulk.php:427
+#: src/Order/Bulk.php:437
 msgid "Submit"
 msgstr "Uitvoeren"
 
-#: src/Order/Bulk.php:520
+#: src/Order/Bulk.php:530
 msgid "Shipping zone"
 msgstr "Verzendzone"
 
-#: src/Order/Bulk.php:524
+#: src/Order/Bulk.php:534
 msgid "Domestic"
 msgstr "Nederland"
 
-#: src/Order/Bulk.php:525
-#: src/Order/Bulk.php:543
+#: src/Order/Bulk.php:535
+#: src/Order/Bulk.php:553
 msgid "Belgium"
 msgstr "België"
 
-#: src/Order/Bulk.php:528
+#: src/Order/Bulk.php:538
 msgid "Pick-up at PostNL"
 msgstr "Ophalen bij PostNL"
 
-#: src/Order/Bulk.php:534
+#: src/Order/Bulk.php:544
 #: src/Shipping_Method/Settings.php:640
 msgid "Shipping options domestic"
 msgstr "Verzendopties binnenland"
 
-#: src/Order/Bulk.php:552
+#: src/Order/Bulk.php:562
 #: src/Shipping_Method/Settings.php:683
 msgid "Shipping options EU"
 msgstr "Verzendopties EU"
 
-#: src/Order/Bulk.php:561
+#: src/Order/Bulk.php:571
 msgid "Shipping options non-EU"
 msgstr "Verzendopties Pakketten non-EU"
 
-#: src/Order/Bulk.php:570
+#: src/Order/Bulk.php:580
 msgid "Shipping options for Pick-up at PostNL"
 msgstr "Verzendopties voor Ophalen bij PostNL"
 
-#: src/Order/Bulk.php:650
+#: src/Order/Bulk.php:662
 msgid "PostNL Print Label"
 msgstr "Print Label"
 
-#: src/Order/Bulk.php:718
+#: src/Order/Bulk.php:730
 #, php-format
 msgid "#%1$s : PostNL label has been created - %2$sdownload file%3$s"
 msgstr ""
@@ -452,7 +452,7 @@ msgid "Delivery Date"
 msgstr "Bezorgdatum"
 
 #: src/Order/OrdersList.php:147
-#: src/Utils.php:542
+#: src/Utils.php:626
 #: templates/checkout/postnl-delivery-day.php:79
 #: build/postnl-container-frontend.js:1
 #: client/checkout/postnl-delivery-day/block.js:350
@@ -467,90 +467,90 @@ msgstr "Verzendopties"
 msgid "Fits through letterbox"
 msgstr "Past door de brievenbus"
 
-#: src/Order/Single.php:131
+#: src/Order/Single.php:132
 msgid "Label & Tracking"
 msgstr "Label & Tracking"
 
-#: src/Order/Single.php:267
+#: src/Order/Single.php:268
 msgid "Delivery Type:"
 msgstr "Type bezorging:"
 
-#: src/Order/Single.php:298
+#: src/Order/Single.php:299
 msgid "Delivery Date:"
 msgstr "Bezorgdatum:"
 
-#: src/Order/Single.php:330
+#: src/Order/Single.php:331
 msgid "Pickup Address:"
 msgstr "Afhaaladres:"
 
-#: src/Order/Single.php:367
+#: src/Order/Single.php:368
 msgid "Activate return function"
 msgstr "Activeer retour functie"
 
-#: src/Order/Single.php:370
+#: src/Order/Single.php:371
 msgid "Return function is activated for this label"
 msgstr "Retour functie is geactiveerd voor dit label"
 
-#: src/Order/Single.php:373
+#: src/Order/Single.php:374
 msgid "Click here to activate the return function of this label"
 msgstr "Klik hier om de retour functie voor dit label te activeren"
 
-#: src/Order/Single.php:391
+#: src/Order/Single.php:392
 msgid "Send email with Smart Return"
 msgstr "Zend Smart Return email"
 
-#: src/Order/Single.php:429
+#: src/Order/Single.php:430
 msgid "Create Shipment"
 msgstr "Zending aanmaken"
 
-#: src/Order/Single.php:431
+#: src/Order/Single.php:432
 msgid "Print Label"
 msgstr "Print Label"
 
-#: src/Order/Single.php:433
+#: src/Order/Single.php:434
 msgid "Delete Label"
 msgstr "Verwijder Label"
 
-#: src/Order/Single.php:439
+#: src/Order/Single.php:440
 msgid "Print Return Label"
 msgstr "Retourlabel printen"
 
-#: src/Order/Single.php:444
+#: src/Order/Single.php:445
 msgid "Print Letterbox"
 msgstr "Label Brievenbuspakje printen"
 
-#: src/Order/Single.php:463
-#: src/Order/Single.php:508
-#: src/Order/Single.php:614
-#: src/Order/Single.php:685
+#: src/Order/Single.php:464
+#: src/Order/Single.php:509
+#: src/Order/Single.php:615
+#: src/Order/Single.php:686
 msgid "Cannot find nonce field!"
 msgstr "Kan nonce-veld niet vinden!"
 
-#: src/Order/Single.php:469
-#: src/Order/Single.php:514
+#: src/Order/Single.php:470
+#: src/Order/Single.php:515
 msgid "Nonce is invalid!"
 msgstr "Nonce is ongeldig!"
 
-#: src/Order/Single.php:619
-#: src/Order/Single.php:690
+#: src/Order/Single.php:620
+#: src/Order/Single.php:691
 msgid "Nonce is invalid"
 msgstr "Nonce is ongeldig"
 
-#: src/Order/Single.php:631
+#: src/Order/Single.php:632
 msgid "Already activated!"
 msgstr ""
 
-#: src/Order/Single.php:645
+#: src/Order/Single.php:646
 msgid "Unknown error."
 msgstr ""
 
 #. Translators: %s is the error message.
-#: src/Order/Single.php:669
+#: src/Order/Single.php:670
 #, php-format
 msgid "Error: %s"
 msgstr ""
 
-#: src/Order/Single.php:790
+#: src/Order/Single.php:791
 msgid "18+ Adults Only"
 msgstr ""
 
@@ -683,9 +683,9 @@ msgstr "Klantcode is leeg!"
 msgid "Customer Number is empty!"
 msgstr "Klantnummer is leeg!"
 
-#: src/Rest_API/Base.php:278
-#: src/Rest_API/Base.php:287
-#: src/Rest_API/Base.php:295
+#: src/Rest_API/Base.php:327
+#: src/Rest_API/Base.php:336
+#: src/Rest_API/Base.php:344
 msgid "Unknown error!"
 msgstr "Onbekende fout!"
 
@@ -1596,13 +1596,13 @@ msgid "Select a default shipping option for domestic orders that are shipped wit
 msgstr "Selecteer een standaard verzendoptie voor alle zendingen die binnen Nederland worden verstuurd met PostNL."
 
 #: src/Shipping_Method/Settings.php:646
-#: src/Utils.php:615
+#: src/Utils.php:699
 msgid "Standard shipment"
 msgstr "Standaardzending"
 
 #: src/Shipping_Method/Settings.php:647
 #: src/Shipping_Method/Settings.php:724
-#: src/Utils.php:616
+#: src/Utils.php:700
 msgid "ID Check (18+)"
 msgstr "ID Check (18+)"
 
@@ -1612,21 +1612,21 @@ msgid "ID Check (18+) + Insured Shipping"
 msgstr "ID Check (18+) + Verzekerd verzenden"
 
 #: src/Shipping_Method/Settings.php:650
-#: src/Utils.php:617
+#: src/Utils.php:701
 msgid "Return if no answer"
 msgstr "Retour bij geen gehoor"
 
 #: src/Shipping_Method/Settings.php:651
-#: src/Utils.php:618
+#: src/Utils.php:702
 msgid "Signature on Delivery"
 msgstr "Handtekening voor ontvangst"
 
 #: src/Shipping_Method/Settings.php:652
-#: src/Utils.php:619
+#: src/Utils.php:703
 msgid "Only Home Address"
 msgstr "Alleen huisadres"
 
-#: src/Utils.php:620
+#: src/Utils.php:704
 msgid "Letterbox"
 msgstr "Brievenbuspakje"
 
@@ -1681,7 +1681,7 @@ msgstr "Standaardzending België + Verzekerd Verzenden"
 #: src/Shipping_Method/Settings.php:675
 #: src/Shipping_Method/Settings.php:692
 #: src/Shipping_Method/Settings.php:709
-#: src/Utils.php:623
+#: src/Utils.php:707
 msgid "Boxable Packet"
 msgstr "Brievenbuspakje Internationaal"
 
@@ -1760,7 +1760,7 @@ msgid "Standard Shipping"
 msgstr "Standaardzending"
 
 #: src/Shipping_Method/Settings.php:725
-#: src/Utils.php:625
+#: src/Utils.php:709
 msgid "Insured Shipping"
 msgstr "Verzekerd verzenden"
 
@@ -1768,13 +1768,13 @@ msgstr "Verzekerd verzenden"
 msgid "Default automatic letterboxparcel product"
 msgstr "Standaard verzendoptie voor automatische brievenbuspakjes"
 
-#: src/Order/Base.php:317
+#: src/Order/Base.php:318
 #: src/Shipping_Method/Settings.php:653
 #: src/Shipping_Method/Settings.php:736
 msgid "Letterboxparcel Standard (24 hours)"
 msgstr "Brievenbuspakje standaard (24 uur)"
 
-#: src/Order/Base.php:329
+#: src/Order/Base.php:330
 #: src/Shipping_Method/Settings.php:654
 #: src/Shipping_Method/Settings.php:737
 msgid "Letterboxparcel 48 hours"
@@ -1803,58 +1803,58 @@ msgstr ""
 msgid "Please specify a \"%s\" argument"
 msgstr "Specificeer een “%s” argument"
 
-#: src/Utils.php:621
+#: src/Utils.php:705
 msgid "Packet"
 msgstr ""
 
-#: src/Utils.php:624
+#: src/Utils.php:708
 msgid "Track & Trace"
 msgstr ""
 
-#: src/Utils.php:626
+#: src/Utils.php:710
 msgid "Delivery Code at Door"
 msgstr "Bezorgcode aan de deur"
 
-#: src/Utils.php:634
+#: src/Utils.php:718
 msgid "Parcels Non-EU Insured"
 msgstr "Non-EU Pakket + Track & Trace + Verzekerd Verzenden"
 
-#: src/Utils.php:635
+#: src/Utils.php:719
 msgid "Parcels non-EU Insured Plus"
 msgstr "Non-EU Pakket + Track & Trace + Verzekerd Verzenden Plus"
 
-#: src/Utils.php:641
+#: src/Utils.php:725
 msgid "Parcels EU"
 msgstr "Pakketten EU"
 
-#: src/Utils.php:642
-#: src/Utils.php:649
+#: src/Utils.php:726
+#: src/Utils.php:733
 msgid "Insured Plus"
 msgstr "Verzekerd Verzenden Plus"
 
-#: src/Utils.php:648
+#: src/Utils.php:732
 msgid "Parcels Non-EU"
 msgstr "Pakketten non-EU"
 
-#: src/Utils.php:1265
+#: src/Utils.php:1353
 msgid "Letterboxparcel (24h)"
 msgstr "Brievenbuspakje (24 uur)"
 
-#: src/Utils.php:1276
+#: src/Utils.php:1364
 msgid "Letterboxparcel (48h)"
 msgstr "Brievenbuspakje (48 uur)"
 
-#: src/Utils.php:1290
+#: src/Utils.php:1378
 msgid "Letterbox 48"
 msgstr "Brievenbuspakje 48"
 
-#: src/Utils.php:1293
+#: src/Utils.php:1381
 msgid "Letterbox 24"
 msgstr "Brievenbuspakje 24"
 
 #: templates/checkout/postnl-container.php:23
 #: build/postnl-container-frontend.js:1
-#: client/checkout/postnl-container/block.js:707
+#: client/checkout/postnl-container/block.js:754
 msgid "These items are eligible for letterbox delivery."
 msgstr "Deze bestelling past door de brievenbus."
 
@@ -1950,48 +1950,32 @@ msgstr "Oude API Key"
 msgid "Old Sandbox API Key"
 msgstr "Oude Sandbox API Key"
 
-#: src/Rest_API/Barcode/Key_Validator.php:192
+#: src/Rest_API/Barcode/Key_Validator.php:195
 msgid "The newly entered API key is invalid. Please check the key and enter it again."
 msgstr "Ingevulde nieuwe API key ongeldig. Controleer de key en vul deze opnieuw in."
 
-#: src/Admin/Api_Key_Banner.php:168
-msgid "Important: In the latest update of the plug-in, an additional API key field has been added to the account configuration of the PostNL plug-in. This field must be filled in with the new API key that can be obtained via the Self Service module on the PostNL Business Portal. This API key is required to gain access to the new APIs that will be rolled out in a future update of the plug-in. It is very important that this key is entered before the relevant update is performed; otherwise, no connection can be made to the new PostNL APIs, and it will not be possible to create labels or use checkout features such as delivery days and pickup points."
-msgstr "Let op: er is in de laatste update van de plug-in een extra API key veld toegevoegd aan de accountconfiguratie van de PostNL plug-in. In dit veld moet de nieuwe API key ingevuld worden die je via de Self Service module in Mijn PostNL Zakelijk kunt verkrijgen. Deze API key is nodig om toegang te krijgen tot de nieuwe API's die zullen worden uitgerold in een toekomstige update van de plug-in. Het is van groot belang dat deze key ingevuld wordt omdat er anders geen verbinding gemaakt kan worden met de nieuwe PostNL API's en er dus geen labels aangemaakt kunnen worden of gebruik gemaakt kan worden van de check-out functies zoals bezorgdagen en afhaalpunten."
-
-#: src/Admin/Api_Key_Banner.php:147
+#: src/Admin/Api_Key_Banner.php:216
 msgid "Remind me later"
 msgstr "Herinner me later"
 
-#: src/Admin/Api_Key_Banner.php:150
-msgid "Dismiss"
-msgstr "Verbergen"
-
-#: src/Admin/Api_Key_Banner.php:141
+#: src/Admin/Api_Key_Banner.php:210
 msgid "PostNL:"
 msgstr ""
 
-#: src/Admin/Api_Key_Banner.php:144
-msgid "Get your API key"
-msgstr "Vraag API-key aan"
-
-#: src/Admin/Api_Key_Banner.php:174
-msgid "Important: PostNL is migrating to the new Future-proof API v4. Don't you have an API key yet, or do you have an API key issued before September 14, 2026? Request a new API key below. Enter your PostNL API key in the account configuration of the PostNL plug-in. This key is required to connect to the PostNL APIs. Without it you cannot create labels or use checkout features such as delivery days and pickup points."
-msgstr "PostNL stapt over op de nieuwe Future-proof API v4. Heb je nog geen API key of een API key van vóór 14 september 2026? Vraag dan hieronder een nieuwe API-key aan. Voer je PostNL API key in bij de accountconfiguratie van de PostNL-plug-in. Deze API key is vereist om verbinding te maken met de PostNL-API's. Zonder deze API key kun je geen verzendlabels aanmaken en geen gebruikmaken van checkout-functies zoals bezorgdagen en afhaalpunten."
-
-#: src/Order/Base.php:995
+#: src/Order/Base.php:1002
 msgid "PostNL returned a label without a barcode. Please try generating the label again."
 msgstr ""
 
-#: src/Order/Single.php:707
-#: src/Order/Single.php:760
+#: src/Order/Single.php:708
+#: src/Order/Single.php:761
 msgid "Email could not be sent"
 msgstr ""
 
-#: src/Order/Single.php:716
+#: src/Order/Single.php:717
 msgid "Printcode could not be found"
 msgstr ""
 
-#: src/Order/Single.php:742
+#: src/Order/Single.php:743
 msgid "The Smart Return printcode could not be found."
 msgstr ""
 
@@ -2110,15 +2094,15 @@ msgstr ""
 msgid "Too many checks in a short time. Please wait a moment and try again."
 msgstr ""
 
-#: src/Rest_API/Barcode/Key_Validator.php:182
+#: src/Rest_API/Barcode/Key_Validator.php:185
 msgid "Fill in your Customer Code and Customer Number first, then check the key again."
 msgstr ""
 
-#: src/Rest_API/Barcode/Key_Validator.php:185
+#: src/Rest_API/Barcode/Key_Validator.php:188
 msgid "PostNL could not process the check. This usually means the Customer Code or Customer Number does not match this key."
 msgstr ""
 
-#: src/Rest_API/Barcode/Key_Validator.php:188
+#: src/Rest_API/Barcode/Key_Validator.php:191
 msgid "We could not reach PostNL to check the key. Please try again in a few minutes."
 msgstr ""
 
@@ -2183,4 +2167,33 @@ msgstr ""
 
 #: src/Shipping_Method/Settings.php:1297
 msgid "PostNL rejected this key."
+msgstr ""
+
+#: src/Admin/Api_Key_Banner.php:213
+msgid "Request API key"
+msgstr "API-key aanvragen"
+
+#: src/Admin/Api_Key_Banner.php:232
+msgid "Please note: next week, the PostNL plug-in will receive an update that requires a new API key. You will no longer be able to use the PostNL plug-in with your old API key following this update. Don't worry, because after requesting a new API key, you will be able to ship with PostNL as you normally do after the update. Therefore, request a new API key quickly and easily via Mijn PostNL Zakelijk (My PostNL Business)."
+msgstr "Let op: volgende week krijgt de PostNL plug-in een update waarvoor je een nieuwe API-key nodig hebt. Met je oude API-key kun je na deze update geen gebruik meer maken van de PostNL plug-in. Geen zorgen, want na het aanvragen van een nieuwe API-key verzend je ook na de update met PostNL zoals je gewend bent. Vraag daarom nu simpel en snel een nieuwe API-key aan via Mijn PostNL Zakelijk."
+
+#: src/Admin/Api_Key_Banner.php:236
+msgid "Our records show that you have not yet entered a new API key into your settings. It is possible that you have filled in the old API key in the new API key field. Without a new API key, you will soon no longer be able to use the PostNL plug-in in WooCommerce. You can quickly and easily request a new API key via My PostNL Business (Mijn PostNL Zakelijk)."
+msgstr "Uit onze gegevens blijkt dat je nog geen nieuwe API-key hebt ingevuld in je instellingen. Mogelijk heb je een bestaande API-key in het nieuwe API-key veld in je configuratie ingevuld. Zonder nieuwe API-key kun je binnenkort geen gebruik meer maken van de PostNL plug-in in WooCommerce. Een nieuwe API-key vraag je simpel en snel aan via Mijn PostNL Zakelijk."
+
+#: src/Admin/Api_Key_Banner.php:239
+msgid "Our records show that you have not yet requested a new API key or entered it into your settings. Without a new API key, you will soon no longer be able to use the PostNL plug-in in WooCommerce. You can quickly and easily request a new API key via My PostNL Business (Mijn PostNL Zakelijk)."
+msgstr "Uit onze gegevens blijkt dat je nog geen nieuwe API-key hebt aangevraagd en ingevuld in je instellingen. Zonder nieuwe API-key kun je binnenkort geen gebruik meer maken van de PostNL plug-in in WooCommerce. Een nieuwe API-key vraag je simpel en snel aan via Mijn PostNL Zakelijk."
+
+#: src/Checkout_Blocks/Extend_Block_Core.php:446
+msgid "No delivery options for Local pickup."
+msgstr ""
+
+#: src/Order/Base.php:597
+msgid "Local pickup orders are not shipped with PostNL."
+msgstr ""
+
+#. Translators: %1$d is the order ID.
+#: src/Order/Bulk.php:179
+msgid "Order #%1$d is a Local pickup order and is not shipped with PostNL."
 msgstr ""

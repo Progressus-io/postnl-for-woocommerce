@@ -85,6 +85,7 @@ Follow these instructions (https://www.postnl.nl/Images/aanvragen-api-key-stappe
 * Fix: Speed up the checkout and the shipping zones screen when many shipping zones use PostNL.
 * Fix: Creating labels in bulk with Label Format A4 could end in a critical error when the orders page was opened while the format was still A6.
 * Fix: PostNL delivery and pickup options showed in the blocks checkout, and were saved to the order, even when a non-PostNL shipping method was selected.
+* Tweak: The API key banner now shows until a new API key passes the key check, with updated copy from PostNL, also in Dutch for Dutch (Belgium) admins. Remind me later hides it for 24 hours and the dismiss button is gone. It no longer shows on HPOS order edit pages.
 
 = 5.9.14 (2026-12-02) =
 * Fix: Belgian stores now get delivery options in the Delivery tab.

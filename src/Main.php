@@ -28,7 +28,7 @@ class Main {
 	 *
 	 * @var _version
 	 */
-	private $version = '5.9.14';
+	private $version = '5.9.15';
 
 	/**
 	 * The ID of this plugin settings.

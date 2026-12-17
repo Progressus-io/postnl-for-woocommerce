@@ -157,6 +157,11 @@ class CustomizedPDFMerger {
 			'bottom-right' => 1,
 		);
 
+		// A bulk modal rendered under A6 has no position select and sends 'undefined'.
+		if ( ! isset( $new_page_condition_map[ $start_position ] ) ) {
+			$start_position = 'top-left';
+		}
+
 		foreach ( $files as $filename => $file_templates ) {
 			foreach ( $file_templates as $file_template ) {
 				$rotation_needed  = false;

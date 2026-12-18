@@ -133,12 +133,101 @@ class CustomsLineWeightTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox A store weighing in $unit sends the line total in grams: $weight x $qty = $expected g.
+	 * @dataProvider weight_unit_provider
+	 *
+	 * @param string $unit     Store weight unit.
+	 * @param string $weight   Product weight in that unit.
+	 * @param int    $qty      Line quantity.
+	 * @param float  $expected Customs weight in grams.
+	 */
+	public function test_line_total_is_converted_from_the_store_unit( string $unit, string $weight, int $qty, float $expected ): void {
+		update_option( 'woocommerce_weight_unit', $unit );
+
+		$customs = $this->customs_for( array( array( $weight, $qty ) ) );
+
+		$this->assertSame( $expected, (float) $customs['Content'][0]['Weight'] );
+	}
+
+	/**
+	 * Store weight units with a line whose total needs converting.
+	 *
+	 * @return array<string, array{string, string, int, float}>
+	 */
+	public static function weight_unit_provider(): array {
+		return array(
+			'grams'  => array( 'g', '300', 2, 600.0 ),
+			'pounds' => array( 'lbs', '1', 2, 907.0 ),
+			'ounces' => array( 'oz', '10', 3, 850.0 ),
+		);
+	}
+
+	/**
+	 * @testdox A variation line sends the line total, of its own weight or of the parent's weight it inherits.
+	 */
+	public function test_variation_line_sends_the_line_total(): void {
+		$customs = $this->customs_for_products(
+			array(
+				array( $this->variation( '0.4', '0.5' ), 2 ),
+				array( $this->variation( '0.4', '' ), 3 ),
+			)
+		);
+
+		$this->assertSame( 1000.0, (float) $customs['Content'][0]['Weight'] );
+		$this->assertSame( 1200.0, (float) $customs['Content'][1]['Weight'] );
+	}
+
+	/**
+	 * @testdox Virtual products and deleted products get no customs line, and the other lines keep their totals.
+	 */
+	public function test_virtual_and_deleted_products_get_no_customs_line(): void {
+		$virtual = $this->simple_product( '0.2' );
+		$virtual->set_virtual( true );
+		$virtual->save();
+
+		$deleted = $this->simple_product( '0.7' );
+
+		$order = $this->us_order( array( array( $virtual, 2 ), array( $deleted, 2 ), array( $this->simple_product( '0.3' ), 2 ) ) );
+		wp_delete_post( $deleted->get_id(), true );
+
+		$customs = $this->customs_for_order( wc_get_order( $order->get_id() ) );
+
+		$this->assertCount( 1, $customs['Content'] );
+		$this->assertSame( 600.0, (float) $customs['Content'][0]['Weight'] );
+	}
+
+	/**
 	 * Build the /v1/shipment customs block for a new US order.
 	 *
 	 * @param array<int, array{string, int}> $lines Product weight in kg and quantity, one line each.
 	 * @return array
 	 */
 	private function customs_for( array $lines ): array {
+		$products = array();
+		foreach ( $lines as $line ) {
+			$products[] = array( $this->simple_product( $line[0] ), $line[1] );
+		}
+
+		return $this->customs_for_products( $products );
+	}
+
+	/**
+	 * Build the /v1/shipment customs block for a new US order with the given products.
+	 *
+	 * @param array<int, array{\WC_Product, int}> $lines Product and quantity, one line each.
+	 * @return array
+	 */
+	private function customs_for_products( array $lines ): array {
+		return $this->customs_for_order( $this->us_order( $lines ) );
+	}
+
+	/**
+	 * Create a US order.
+	 *
+	 * @param array<int, array{\WC_Product, int}> $lines Product and quantity, one line each.
+	 * @return \WC_Order
+	 */
+	private function us_order( array $lines ): \WC_Order {
 		$order = new \WC_Order();
 		$order->set_billing_email( 'buyer@example.com' );
 		$order->set_shipping_first_name( 'John' );
@@ -150,12 +239,22 @@ class CustomsLineWeightTest extends IntegrationTestCase {
 		$order->update_meta_data( '_shipping_house_number', '9' );
 
 		foreach ( $lines as $line ) {
-			$order->add_product( $this->simple_product( $line[0] ), $line[1] );
+			$order->add_product( $line[0], $line[1] );
 		}
 
 		$order->save();
 		$this->post_ids[] = $order->get_id();
 
+		return $order;
+	}
+
+	/**
+	 * Build the /v1/shipment customs block for an order.
+	 *
+	 * @param \WC_Order $order Order to label.
+	 * @return array
+	 */
+	private function customs_for_order( \WC_Order $order ): array {
 		$item_info = new Item_Info(
 			array(
 				'order'                   => $order,
@@ -192,5 +291,29 @@ class CustomsLineWeightTest extends IntegrationTestCase {
 		$this->post_ids[] = $product->get_id();
 
 		return $product;
+	}
+
+	/**
+	 * Create a variation of a new variable product.
+	 *
+	 * @param string $parent_weight    Parent weight in kg.
+	 * @param string $variation_weight Variation weight in kg, empty to inherit the parent's.
+	 * @return \WC_Product_Variation
+	 */
+	private function variation( string $parent_weight, string $variation_weight ): \WC_Product_Variation {
+		$parent = new \WC_Product_Variable();
+		$parent->set_name( 'Sweater' );
+		$parent->set_weight( $parent_weight );
+		$parent->save();
+		$this->post_ids[] = $parent->get_id();
+
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation->set_regular_price( '20' );
+		$variation->set_weight( $variation_weight );
+		$variation->save();
+		$this->post_ids[] = $variation->get_id();
+
+		return wc_get_product( $variation->get_id() );
 	}
 }

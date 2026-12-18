@@ -206,6 +206,18 @@ class ZonosCustomsReferencesTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox The catalog item IDs are read for US and Puerto Rico orders only.
+	 */
+	public function test_catalog_item_ids_are_read_only_for_us_and_pr(): void {
+		$product = $this->simple_product( 'catalog_item_2apygnq7bze2h' );
+
+		$this->assertSame( 'catalog_item_2apygnq7bze2h', $this->item_info_for( 'US', array( $product ) )->contents[0]['zonos_item_id'] );
+		$this->assertSame( 'catalog_item_2apygnq7bze2h', $this->item_info_for( 'PR', array( $product ) )->contents[0]['zonos_item_id'] );
+		$this->assertSame( '', $this->item_info_for( 'CA', array( $product ) )->contents[0]['zonos_item_id'] );
+		$this->assertSame( '', $this->item_info_for( 'DE', array( $product ) )->contents[0]['zonos_item_id'] );
+	}
+
+	/**
 	 * Build the /v1/shipment customs block for a new order with the given products.
 	 *
 	 * @param string        $country  Shipping country.
@@ -213,6 +225,17 @@ class ZonosCustomsReferencesTest extends IntegrationTestCase {
 	 * @return array
 	 */
 	private function customs_for( string $country, array $products ): array {
+		return ( new Client( $this->item_info_for( $country, $products ) ) )->get_customs();
+	}
+
+	/**
+	 * Build the label item info for a new order with the given products.
+	 *
+	 * @param string        $country  Shipping country.
+	 * @param \WC_Product[] $products Products, one line each.
+	 * @return Item_Info
+	 */
+	private function item_info_for( string $country, array $products ): Item_Info {
 		$order = new \WC_Order();
 		$order->set_billing_email( 'buyer@example.com' );
 		$order->set_shipping_first_name( 'John' );
@@ -232,7 +255,7 @@ class ZonosCustomsReferencesTest extends IntegrationTestCase {
 
 		$backend = 'DE' === $country ? array() : array( 'track_and_trace' => 'yes' );
 
-		$item_info = new Item_Info(
+		return new Item_Info(
 			array(
 				'order'                   => $order,
 				'saved_data'              => array(
@@ -246,8 +269,6 @@ class ZonosCustomsReferencesTest extends IntegrationTestCase {
 				'is_return_activated'     => false,
 			)
 		);
-
-		return ( new Client( $item_info ) )->get_customs();
 	}
 
 	/**

@@ -8,6 +8,7 @@
 namespace PostNLWooCommerce\Rest_API\Legacy\Shipping;
 
 use PostNLWooCommerce\Rest_API\Base;
+use PostNLWooCommerce\Utils;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -215,6 +216,10 @@ class Client extends Base {
 			$customs['TrustedShipperID'] = $this->item_info->shipment['merchant_code'];
 		}
 
+		if ( $this->needs_zonos_references() && ! empty( $this->item_info->shipment['zonos_account_id'] ) ) {
+			$customs['ExternalAccountReference'] = $this->item_info->shipment['zonos_account_id'];
+		}
+
 		return $customs;
 	}
 
@@ -228,9 +233,10 @@ class Client extends Base {
 			return array();
 		}
 
-		$contents = array();
+		$contents       = array();
+		$add_references = $this->needs_zonos_references();
 		foreach ( $this->item_info->contents as $item ) {
-			$contents[] = array(
+			$content = array(
 				'Description'     => $item['description'],
 				'Quantity'        => $item['qty'],
 				'Weight'          => $item['weight'],
@@ -238,9 +244,26 @@ class Client extends Base {
 				'HSTariffNr'      => $item['hs_code'],
 				'CountryOfOrigin' => $item['origin'],
 			);
+
+			if ( $add_references && ! empty( $item['zonos_item_id'] ) ) {
+				$content['ExternalProductReference'] = $item['zonos_item_id'];
+			}
+
+			$contents[] = $content;
 		}
 
 		return $contents;
+	}
+
+	/**
+	 * Check whether the shipment goes to a destination that takes the Zonos customs references.
+	 *
+	 * @since 5.9.16
+	 *
+	 * @return bool
+	 */
+	protected function needs_zonos_references(): bool {
+		return Utils::is_zonos_customs_destination( $this->item_info->receiver['country'] ?? '' );
 	}
 
 	/**

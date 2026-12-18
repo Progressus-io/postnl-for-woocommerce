@@ -572,6 +572,16 @@ class Settings extends \WC_Settings_API {
 				'for_country' => array( 'NL', 'BE' ),
 
 			),
+			'zonos_account_reference'         => array(
+				'title'       => esc_html__( 'Zonos Organization ID', 'postnl-for-woocommerce' ),
+				'type'        => 'text',
+				// translators: %s is an example Zonos organization ID.
+				'description' => sprintf( esc_html__( 'Your organization ID from your Zonos account, for example %s. It is sent with shipments to the United States and Puerto Rico.', 'postnl-for-woocommerce' ), 'organization_0rpnhtfz8kkfc' ),
+				'desc_tip'    => true,
+				'default'     => '',
+				'placeholder' => 'organization_',
+				'for_country' => array( 'NL', 'BE' ),
+			),
 
 			'printer_email_title'             => array(
 				'title'       => esc_html__( 'Printer &amp; Email Settings', 'postnl-for-woocommerce' ),
@@ -2017,6 +2027,17 @@ class Settings extends \WC_Settings_API {
 	 */
 	public function get_hs_tariff_code() {
 		return $this->get_country_option( 'hs_tariff_code', '' );
+	}
+
+	/**
+	 * Get the Zonos organization ID sent as the customs ExternalAccountReference.
+	 *
+	 * @since 5.9.16
+	 *
+	 * @return string
+	 */
+	public function get_zonos_account_reference() {
+		return trim( (string) $this->get_country_option( 'zonos_account_reference', '' ) );
 	}
 
 	/**

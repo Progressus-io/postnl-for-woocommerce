@@ -128,5 +128,18 @@ class Product_Editor {
 				),
 			)
 		);
+
+		$parent->add_block(
+			array(
+				'id'         => 'postnl-external-product-reference',
+				'blockName'  => 'woocommerce/product-text-field',
+				'attributes' => array(
+					'label'       => __( 'Zonos Catalog Item ID', 'postnl-for-woocommerce' ),
+					'property'    => 'meta_data.' . Single::EXTERNAL_PRODUCT_REFERENCE_FIELD,
+					'placeholder' => 'catalog_item_',
+					'tooltip'     => __( 'Sent with shipments to the United States and Puerto Rico. A variation without its own ID uses the ID of its parent product.', 'postnl-for-woocommerce' ),
+				),
+			)
+		);
 	}
 }

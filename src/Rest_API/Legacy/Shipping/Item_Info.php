@@ -233,10 +233,14 @@ class Item_Info extends Base_Info {
 			'currency'                => $order->get_currency(),
 			'total_weight'            => $order_weight,
 			'subtotal'                => $order->get_subtotal(),
+			'zonos_account_id'        => $this->settings->get_zonos_account_reference(),
 		);
 
 		// Check mailbox weight limit.
 		$this->check_insurance_amount_limit( $this->api_args['backend_data'], $order->get_subtotal() );
+
+		// The catalog item IDs are only sent to the US and Puerto Rico, so other labels skip the lookup.
+		$needs_zonos_item_ids = Utils::is_zonos_customs_destination( $this->api_args['shipping_address']['country'] ?? '' );
 
 		foreach ( $order->get_items() as $item_id => $item ) {
 			$product = $item->get_product();
@@ -255,10 +259,12 @@ class Item_Info extends Base_Info {
 				'sku'              => $product->get_sku(),
 				'item_value'       => 0 !== (int) $item->get_subtotal() ? $item->get_subtotal() : $product->get_regular_price(),
 				'item_description' => $product->get_name(),
-				'item_weight'      => $product->get_weight(),
+				// Customs takes the line total, converted and rounded once in the item_weight sanitizer.
+				'item_weight'      => (float) $product->get_weight() * $item->get_quantity(),
 				'hs_code'          => $hs_code,
 				'origin'           => $origin,
 				'is_adult'         => $is_adult,
+				'zonos_item_id'    => $needs_zonos_item_ids ? Utils::get_external_product_reference( $product ) : '',
 			);
 
 			$this->api_args['order_details']['contents'][] = $content;
@@ -441,6 +447,9 @@ class Item_Info extends Base_Info {
 				'default' => '',
 			),
 			'shipping_return_barcode' => array(
+				'default' => '',
+			),
+			'zonos_account_id'        => array(
 				'default' => '',
 			),
 			'shipping_product'        => array(
@@ -841,6 +850,9 @@ class Item_Info extends Base_Info {
 			),
 			'origin'           => array(
 				'default' => Utils::get_base_country(),
+			),
+			'zonos_item_id'    => array(
+				'default' => '',
 			),
 			'qty'              => array(
 				'validate' => function ( $qty ) {

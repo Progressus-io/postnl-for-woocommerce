@@ -71,6 +71,24 @@ class Single {
 	const ADULTS_ONLY_FIELD = '_postnl_adult_product';
 
 	/**
+	 * Zonos catalog item ID field, sent as the customs ExternalProductReference.
+	 *
+	 * @since 5.9.16
+	 *
+	 * @var string
+	 */
+	const EXTERNAL_PRODUCT_REFERENCE_FIELD = '_postnl_external_product_reference';
+
+	/**
+	 * Prefix of the variation inputs' names.
+	 *
+	 * @since 5.9.16
+	 *
+	 * @var string
+	 */
+	const VARIATION_FIELD_PREFIX = 'variable';
+
+	/**
 	 * Init and hook in the integration.
 	 */
 	public function __construct() {
@@ -134,6 +152,16 @@ class Single {
 				'description' => esc_html__( 'HS Tariff Code is a number assigned to every possible commodity that can be imported or exported from any country.', 'postnl-for-woocommerce' ),
 				'desc_tip'    => 'true',
 				'placeholder' => esc_html__( 'HS Code', 'postnl-for-woocommerce' ),
+			),
+			array(
+				'id'          => self::EXTERNAL_PRODUCT_REFERENCE_FIELD,
+				'type'        => 'text',
+				// translators: %s will be replaced by service name.
+				'label'       => sprintf( esc_html__( 'Zonos Catalog Item ID (%s)', 'postnl-for-woocommerce' ), $service ),
+				// translators: %s is an example Zonos catalog item ID.
+				'description' => sprintf( esc_html__( 'The catalog item ID of this product in your Zonos account, for example %s. It is sent with shipments to the United States and Puerto Rico. A variation without its own ID uses the ID of its parent product.', 'postnl-for-woocommerce' ), 'catalog_item_2apygnq7bze2h' ),
+				'desc_tip'    => 'true',
+				'placeholder' => 'catalog_item_',
 			),
 
 		);
@@ -203,7 +231,8 @@ class Single {
 
 		foreach ( $fields as $field ) {
 			$field['value']     = $product->get_meta( $field['id'] );
-			$field['id']        = $field['id'] . '[' . $loop . ']';
+			// Own name, like WooCommerce's variable_sku[0], so it does not turn the parent's field into an array.
+			$field['id']        = self::VARIATION_FIELD_PREFIX . $field['id'] . '[' . $loop . ']';
 			$variation_fields[] = $field;
 		}
 
@@ -227,16 +256,18 @@ class Single {
 		$fields = self::product_field_maps( $this->service );
 
 		foreach ( $fields as $field ) {
-			if ( ! isset( $_POST[ $field['id'] ] ) ) {
+			$name = '' === $i ? $field['id'] : self::VARIATION_FIELD_PREFIX . $field['id'];
+
+			if ( ! isset( $_POST[ $name ] ) ) {
 				$product->delete_meta_data( $field['id'] );
 				continue;
 			}
 
-			if ( ( '' === $i ) && ! is_array( $_POST[ $field['id'] ] ) && 0 === $product->get_parent_id() ) {
-				$product->update_meta_data( $field['id'], sanitize_text_field( wp_unslash( $_POST[ $field['id'] ] ) ) );
+			if ( ( '' === $i ) && ! is_array( $_POST[ $name ] ) && 0 === $product->get_parent_id() ) {
+				$product->update_meta_data( $field['id'], sanitize_text_field( wp_unslash( $_POST[ $name ] ) ) );
 			} elseif ( ! ( '' === $i ) && 0 !== $product->get_parent_id() ) {
-				$field_value = ! empty( $_POST[ $field['id'] ][ $i ] ) ? $_POST[ $field['id'] ][ $i ] : '';
-				$product->update_meta_data( $field['id'], sanitize_text_field( wp_unslash( $field_value ) ) );
+				$field_value = is_array( $_POST[ $name ] ) && ! empty( $_POST[ $name ][ $i ] ) ? sanitize_text_field( wp_unslash( $_POST[ $name ][ $i ] ) ) : '';
+				$product->update_meta_data( $field['id'], $field_value );
 			}
 		}
 

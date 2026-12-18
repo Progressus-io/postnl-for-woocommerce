@@ -12,6 +12,7 @@ declare( strict_types = 1 );
 
 namespace PostNLWooCommerce\Tests\Integration;
 
+use PostNLWooCommerce\Order\Bulk;
 use PostNLWooCommerce\Order\Single as Order_Single;
 use PostNLWooCommerce\Product\Single;
 use PostNLWooCommerce\Shipping_Method\PostNL;
@@ -238,13 +239,84 @@ class ZonosLabelRequestTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Create a US label for one product and return the shipments sent to PostNL.
-	 *
-	 * @param \WC_Product          $product   Ordered product.
-	 * @param array<string, mixed> $form_data Posted label form.
-	 * @return array[]
+	 * @testdox A US label created on the order screen sends the line total, 2 x 300 g = 600 g.
 	 */
-	private function shipments_for( \WC_Product $product, array $form_data = array() ): array {
+	public function test_order_screen_label_sends_the_line_total(): void {
+		$content = $this->shipments_for( $this->simple_product( 'catalog_item_2apygnq7bze2h' ), array(), 2 )[0]['Customs']['Content'][0];
+
+		$this->assertSame( 600.0, (float) $content['Weight'] );
+		$this->assertSame( 2, (int) $content['Quantity'] );
+	}
+
+	/**
+	 * @testdox The bulk Create Label action on the $screen sends both references and the line total.
+	 * @dataProvider bulk_action_hook_provider
+	 *
+	 * @param string $screen Orders screen.
+	 * @param string $hook   Bulk action hook of that screen.
+	 */
+	public function test_bulk_label_sends_the_references_and_the_line_total( string $screen, string $hook ): void {
+		$this->set_option( '_postnl_bulk_action_confirmation', get_option( '_postnl_bulk_action_confirmation' ) );
+		$order = $this->us_order( $this->simple_product( 'catalog_item_2apygnq7bze2h' ), 2 );
+
+		$orig_request = $_REQUEST; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$_REQUEST     = array();
+		$bulk         = new Bulk();
+
+		try {
+			$this->assertSame( 'redirect-url', apply_filters( $hook, 'redirect-url', 'postnl-create-label', array( $order->get_id() ) ) );
+		} finally {
+			$this->unhook( $bulk );
+			$_REQUEST = $orig_request;
+		}
+
+		$this->assertCount( 1, $this->shipment_requests, "The bulk action on the {$screen} must send one /v1/shipment request." );
+
+		$customs = $this->shipment_requests[0]['Shipments'][0]['Customs'];
+		$this->assertSame( 'organization_0rpnhtfz8kkfc', $customs['ExternalAccountReference'] );
+		$this->assertSame( 'catalog_item_2apygnq7bze2h', $customs['Content'][0]['ExternalProductReference'] );
+		$this->assertSame( 600.0, (float) $customs['Content'][0]['Weight'] );
+	}
+
+	/**
+	 * Bulk action hooks of the legacy and HPOS orders screens.
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public static function bulk_action_hook_provider(): array {
+		return array(
+			'legacy orders screen' => array( 'legacy orders screen', 'handle_bulk_actions-edit-shop_order' ),
+			'HPOS orders screen'   => array( 'HPOS orders screen', 'handle_bulk_actions-woocommerce_page_wc-orders' ),
+		);
+	}
+
+	/**
+	 * Remove every callback the given object registered, so its admin hooks don't reach later tests.
+	 *
+	 * @param object $instance Object whose methods are hooked.
+	 */
+	private function unhook( $instance ): void {
+		global $wp_filter;
+
+		foreach ( $wp_filter as $tag => $hook ) {
+			foreach ( $hook->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					if ( is_array( $callback['function'] ) && $instance === $callback['function'][0] ) {
+						remove_filter( $tag, $callback['function'], $priority );
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * Create a US order for one product.
+	 *
+	 * @param \WC_Product $product Ordered product.
+	 * @param int         $qty     Line quantity.
+	 * @return \WC_Order
+	 */
+	private function us_order( \WC_Product $product, int $qty = 1 ): \WC_Order {
 		$order = new \WC_Order();
 		$order->set_billing_email( 'buyer@example.com' );
 		$order->set_shipping_first_name( 'John' );
@@ -254,9 +326,23 @@ class ZonosLabelRequestTest extends IntegrationTestCase {
 		$order->set_shipping_state( 'NY' );
 		$order->set_shipping_postcode( '10118' );
 		$order->set_shipping_country( 'US' );
-		$order->add_product( $product, 1 );
+		$order->add_product( $product, $qty );
 		$order->save();
 		$this->orders[] = $order;
+
+		return $order;
+	}
+
+	/**
+	 * Create a US label for one product and return the shipments sent to PostNL.
+	 *
+	 * @param \WC_Product          $product   Ordered product.
+	 * @param array<string, mixed> $form_data Posted label form.
+	 * @param int                  $qty       Line quantity.
+	 * @return array[]
+	 */
+	private function shipments_for( \WC_Product $product, array $form_data = array(), int $qty = 1 ): array {
+		$order = $this->us_order( $product, $qty );
 
 		$handler = new class() extends Order_Single {
 

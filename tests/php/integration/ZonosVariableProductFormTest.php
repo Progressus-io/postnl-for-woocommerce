@@ -168,7 +168,7 @@ class ZonosVariableProductFormTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * @testdox The variation form shows the values a variation already has.
+	 * @testdox The variation form shows the values a variation already has, under the variation's own input names.
 	 */
 	public function test_variation_fields_show_the_saved_values(): void {
 		$this->variation->update_meta_data( Single::HS_CODE_FIELD, '620520' );
@@ -177,8 +177,20 @@ class ZonosVariableProductFormTest extends IntegrationTestCase {
 
 		$html = $this->variation_fields_html();
 
+		$this->assertSame( 'variable_postnl_external_product_reference[0]', $this->input_name( $html, Single::EXTERNAL_PRODUCT_REFERENCE_FIELD ) );
 		$this->assertSame( '620520', $this->input_value( $html, Single::HS_CODE_FIELD ) );
 		$this->assertSame( 'catalog_item_variation', $this->input_value( $html, Single::EXTERNAL_PRODUCT_REFERENCE_FIELD ) );
+	}
+
+	/**
+	 * @testdox A parent field posted as a list keeps the parent's saved value.
+	 */
+	public function test_parent_value_posted_as_a_list_is_kept(): void {
+		$_POST = array( Single::EXTERNAL_PRODUCT_REFERENCE_FIELD => array( 0 => 'catalog_item_variation' ) );
+
+		$this->handler()->save_additional_product_parent_options( $this->parent->get_id() );
+
+		$this->assertSame( 'catalog_item_old', $this->saved_id( $this->parent->get_id() ) );
 	}
 
 	/**

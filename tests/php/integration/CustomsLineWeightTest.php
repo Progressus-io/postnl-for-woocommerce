@@ -133,6 +133,15 @@ class CustomsLineWeightTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox The 1 g minimum applies to the line total, 5 x 0.4 g = 2 g and not 1 g.
+	 */
+	public function test_minimum_applies_to_the_line_total(): void {
+		$customs = $this->customs_for( array( array( '0.0004', 5 ) ) );
+
+		$this->assertSame( 2.0, (float) $customs['Content'][0]['Weight'] );
+	}
+
+	/**
 	 * @testdox A store weighing in $unit sends the line total in grams: $weight x $qty = $expected g.
 	 * @dataProvider weight_unit_provider
 	 *

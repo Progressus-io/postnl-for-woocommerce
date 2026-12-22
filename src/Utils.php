@@ -608,7 +608,7 @@ class Utils {
 		);
 
 		// Bulk "Change shipping options" stores the settings tokens as-is, including these base product markers.
-		$non_features = array( 'create_return_label', '', 'standard_shipment', 'standard_belgium', 'eu_parcel', 'parcel_non_eu' );
+		$non_features = array( 'create_return_label', 'create_shipment_return_label', '', 'standard_shipment', 'standard_belgium', 'eu_parcel', 'parcel_non_eu' );
 
 		return array_diff_key( $selected_features, array_flip( $non_features ) );
 	}
@@ -862,10 +862,6 @@ class Utils {
 	 * @return boolean
 	 */
 	public static function is_adults_only_order( $order ): bool {
-		if ( 'BE' === wc_get_base_location()['country'] ) {
-			return false;
-		}
-
 		// Check if order id provided.
 		if ( is_int( $order ) ) {
 			$order = wc_get_order( $order );

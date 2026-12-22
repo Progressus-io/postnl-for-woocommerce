@@ -61,7 +61,6 @@ class LegacyServiceContractsTest extends UnitTestCase {
 			'Checkout_Service (timeframe)'   => array( $ns . 'Checkout_Service', $contracts . 'Timeframe_Service_Interface' ),
 			'Checkout_Service (pickup)'      => array( $ns . 'Checkout_Service', $contracts . 'Pickup_Location_Service_Interface' ),
 			'Postcode_Check_Service'         => array( $ns . 'Postcode_Check_Service', $contracts . 'Postcode_Check_Service_Interface' ),
-			'Smart_Returns_Service'          => array( $ns . 'Smart_Returns_Service', $contracts . 'Smart_Returns_Service_Interface' ),
 			'Label_Service'                  => array( $ns . 'Label_Service', $contracts . 'Label_Service_Interface' ),
 			'Letterbox_Service'              => array( $ns . 'Letterbox_Service', $contracts . 'Label_Service_Interface' ),
 			'Return_Label_Service'           => array( $ns . 'Return_Label_Service', $contracts . 'Return_Label_Service_Interface' ),

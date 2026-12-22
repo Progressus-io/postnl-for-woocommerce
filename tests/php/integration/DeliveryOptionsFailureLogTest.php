@@ -17,12 +17,19 @@ use PostNLWooCommerce\Checkout_Blocks\Extend_Block_Core;
 use PostNLWooCommerce\Frontend\Container;
 use PostNLWooCommerce\Rest_API\Legacy\Postcode_Check_Service;
 use PostNLWooCommerce\Shipping_Method\Settings;
+use GuzzleHttp\Psr7\Response;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
+use PostNLWooCommerce\Tests\Support\Fake_V4_Transport;
+use PostNLWooCommerce\Tests\Support\Lookup_Http_Client;
+use PostNLWooCommerce\Tests\Support\Validated_Api_Key;
 
 /**
  * Exercises the failure log through the classic and blocks delivery options entry points.
  */
 class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
+
+	use Fake_V4_Transport;
+	use Validated_Api_Key;
 
 	/**
 	 * Backup of the settings singleton's loaded option array.
@@ -39,21 +46,28 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 	private $orig_options = array();
 
 	/**
-	 * Number of HTTP requests sent to the PostNL API during the test.
+	 * Number of postcode check requests sent during the test.
 	 *
 	 * @var int
 	 */
 	private $api_calls = 0;
 
 	/**
-	 * Faked PostNL response: status, reason and raw body, or a network error text.
+	 * Faked postcode check response: status, reason and raw body, or a network error text.
 	 *
 	 * @var array{code?:int, message?:string, body?:string, error?:string}
 	 */
 	private $api_response = array();
 
 	/**
-	 * Faked postcode check response, used instead of $api_response when set.
+	 * Fake V4 transport answering the delivery options lookups.
+	 *
+	 * @var Lookup_Http_Client
+	 */
+	private $http;
+
+	/**
+	 * Faked postcode check response for one test, used instead of $api_response when set.
 	 *
 	 * @var array{code?:int, message?:string, body?:string}
 	 */
@@ -98,7 +112,9 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 		$settings            = Settings::get_instance();
 		$this->orig_settings = $settings->settings;
 
-		$settings->settings['api_keys']                   = 'test-key';
+		$this->set_validated_api_key( 'test-key' );
+		$settings->settings['customer_code']              = 'DEVC';
+		$settings->settings['customer_num']               = '11223344';
 		$settings->settings['environment_mode']           = 'sandbox';
 		$settings->settings['cut_off_time']               = '18:00';
 		$settings->settings['enable_delivery_days']       = 'yes';
@@ -117,6 +133,10 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 		wc_clear_notices();
 		$this->clear_lookup_failure_throttle();
 		add_filter( 'pre_http_request', array( $this, 'fake_postnl_api' ), 10, 3 );
+
+		$this->http          = new Lookup_Http_Client();
+		$this->http->failure = Lookup_Http_Client::problem( 401, 'Unauthorized' );
+		$this->fake_v4_transport( $this->http );
 		add_filter( 'woocommerce_logger_log_message', array( $this, 'capture_log' ), 10, 4 );
 	}
 
@@ -125,12 +145,14 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 	 */
 	protected function tearDown(): void {
 		remove_filter( 'pre_http_request', array( $this, 'fake_postnl_api' ), 10 );
+		$this->restore_v4_transport();
 		remove_filter( 'woocommerce_logger_log_message', array( $this, 'capture_log' ), 10 );
 		remove_filter( 'wp_doing_ajax', '__return_true' );
 		remove_filter( 'wp_die_ajax_handler', array( $this, 'ajax_die_handler' ) );
 		unset( $_REQUEST['post_data'], $_POST['nonce'], $_POST['data'] );
 
 		$this->clear_lookup_failure_throttle();
+		$this->clear_validated_api_key();
 		Settings::get_instance()->settings = $this->orig_settings;
 		foreach ( $this->orig_options as $option => $value ) {
 			update_option( $option, $value );
@@ -141,7 +163,7 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Answer PostNL API requests with the faked response, without reaching the network.
+	 * Answer the postcode check, the one request still sent through the WordPress HTTP API, without reaching the network.
 	 *
 	 * @param false|array $preempt Short-circuit value.
 	 * @param array       $args    Request arguments.
@@ -311,11 +333,11 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 		$failures = $this->logged_failures();
 
 		$this->assertFalse( Settings::get_instance()->is_logging_enabled() );
-		$this->assertSame( 1, $this->api_calls );
+		$this->assertCount( 1, $this->http->paths );
 		$this->assertCount( 1, $failures );
 		$this->assertSame( 'error', $failures[0]['level'] );
 		$this->assertSame( 'PostNLWooCommerce', $failures[0]['source'] );
-		$this->assertStringContainsString( 'on the classic checkout (code 401): Unauthorized', $failures[0]['message'] );
+		$this->assertStringContainsString( 'on the classic checkout (code 401): Invalid PostNL API credentials.', $failures[0]['message'] );
 		$this->assertSame( 0, wc_notice_count( 'error' ) );
 	}
 
@@ -332,43 +354,38 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 		$this->assertFalse( $response['data']['show_container'] );
 		$this->assertCount( 1, $failures );
 		$this->assertSame( 'error', $failures[0]['level'] );
-		$this->assertStringContainsString( 'on the blocks checkout (code 401): Unauthorized', $failures[0]['message'] );
+		$this->assertStringContainsString( 'on the blocks checkout (code 401): Invalid PostNL API credentials.', $failures[0]['message'] );
 	}
 
 	/**
 	 * Gateway errors without a JSON message.
 	 *
-	 * @return array<string, array{0:int,1:string,2:string}>
+	 * @return array<string, array{0:int,1:string}>
 	 */
 	public static function gateway_errors(): array {
 		return array(
-			'HTML 503'  => array( 503, 'Service Unavailable', '<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>' ),
-			'empty 502' => array( 502, 'Bad Gateway', '' ),
+			'HTML 503'  => array( 503, '<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>' ),
+			'empty 502' => array( 502, '' ),
 		);
 	}
 
 	/**
-	 * @testdox Classic checkout logs a gateway error with the HTTP reason and status.
+	 * @testdox Classic checkout logs a gateway error with its status.
 	 *
 	 * @dataProvider gateway_errors
 	 *
-	 * @param int    $code    HTTP status.
-	 * @param string $reason  HTTP reason.
-	 * @param string $body    Response body.
+	 * @param int    $code HTTP status.
+	 * @param string $body Response body.
 	 */
-	public function test_classic_logs_gateway_error( int $code, string $reason, string $body ): void {
-		$this->api_response = array(
-			'code'    => $code,
-			'message' => $reason,
-			'body'    => $body,
-		);
+	public function test_classic_logs_gateway_error( int $code, string $body ): void {
+		$this->http->failure = new Response( $code, array( 'Content-Type' => 'text/html' ), $body );
 
 		$this->run_classic();
 
 		$failures = $this->logged_failures();
 
 		$this->assertCount( 1, $failures );
-		$this->assertStringContainsString( '(code ' . $code . '): ' . $reason, $failures[0]['message'] );
+		$this->assertStringContainsString( '(code ' . $code . '): PostNL is temporarily unavailable', $failures[0]['message'] );
 	}
 
 	/**
@@ -399,11 +416,7 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 			'body'    => '{"errors": [{"status": "400", "title": "Bad Request", "detail": "Input field \'housenumber\' has the wrong format."}]}',
 		);
 
-		$this->api_response = array(
-			'code'    => 200,
-			'message' => 'OK',
-			'body'    => '{"DeliveryOptions":[{"DeliveryDate":"24-11-2026","Timeframe":[{"From":"08:30:00","To":"21:30:00","Options":["Daytime"]}]}],"PickupOptions":[]}',
-		);
+		$this->http->failure = null;
 	}
 
 	/**
@@ -456,7 +469,8 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 		( new Container( false ) )->postnl_fields();
 		ob_end_clean();
 
-		$this->assertSame( 2, $this->api_calls, 'The delivery options lookup must still run after the postcode check.' );
+		$this->assertSame( 1, $this->api_calls, 'The postcode check must run.' );
+		$this->assertNotEmpty( $this->http->paths, 'The delivery options lookup must still run after the postcode check.' );
 		$this->assertTrue( wc_has_notice( 'This is not a valid address!', 'notice' ) );
 		$this->assertCount( 0, $this->logged_failures() );
 	}
@@ -469,7 +483,7 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 		$this->run_classic();
 		$this->run_classic();
 
-		$this->assertSame( 3, $this->api_calls );
+		$this->assertCount( 3, $this->http->paths );
 		$this->assertCount( 1, $this->logged_failures() );
 	}
 
@@ -481,7 +495,7 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 		$this->run_blocks();
 		$this->run_blocks();
 
-		$this->assertSame( 3, $this->api_calls );
+		$this->assertCount( 3, $this->http->paths );
 		$this->assertCount( 1, $this->logged_failures() );
 	}
 
@@ -489,16 +503,16 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 	 * @testdox A network error that only differs in its timing is logged once.
 	 */
 	public function test_network_error_timing_does_not_bypass_throttle(): void {
-		$this->api_response = array( 'error' => 'cURL error 28: Connection timed out after 5 milliseconds' );
+		$this->http->connect_error = 'cURL error 28: Connection timed out after 5 milliseconds';
 		$this->run_blocks();
 
-		$this->api_response = array( 'error' => 'cURL error 28: Connection timed out after 7 milliseconds' );
+		$this->http->connect_error = 'cURL error 28: Connection timed out after 7 milliseconds';
 		$this->run_blocks();
 
 		$failures = $this->logged_failures();
 
 		$this->assertCount( 1, $failures );
-		$this->assertStringContainsString( '(code 0): cURL error 28', $failures[0]['message'] );
+		$this->assertStringContainsString( '(code 0): PostNL is temporarily unavailable', $failures[0]['message'] );
 	}
 
 	/**
@@ -508,11 +522,7 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 		$this->run_classic();
 		$this->run_blocks();
 
-		$this->api_response = array(
-			'code'    => 503,
-			'message' => 'Service Unavailable',
-			'body'    => '',
-		);
+		$this->http->failure = new Response( 503, array(), '' );
 		$this->run_blocks();
 		$this->run_blocks();
 
@@ -528,17 +538,9 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 	 * @testdox Blocks endpoint answers a lookup that throws an \Error with lookup_failed and logs it.
 	 */
 	public function test_blocks_logs_and_flags_a_lookup_error(): void {
-		$throw_error = static function () {
-			throw new \TypeError( 'Lookup broke' );
-		};
-		add_filter( 'pre_http_request', $throw_error, 5 );
+		$this->http->error = new \TypeError( 'Lookup broke' );
 
-		try {
-			$response = $this->run_blocks();
-		} finally {
-			remove_filter( 'pre_http_request', $throw_error, 5 );
-		}
-
+		$response = $this->run_blocks();
 		$failures = $this->logged_failures();
 
 		$this->assertTrue( $response['success'] );
@@ -546,6 +548,6 @@ class DeliveryOptionsFailureLogTest extends IntegrationTestCase {
 		$this->assertTrue( $response['data']['lookup_failed'] ?? false );
 		$this->assertSame( 'Failed to fetch delivery options.', $response['data']['message'] );
 		$this->assertCount( 1, $failures );
-		$this->assertStringContainsString( 'on the blocks checkout (code 0): Lookup broke', $failures[0]['message'] );
+		$this->assertStringContainsString( 'on the blocks checkout (code 0): ', $failures[0]['message'] );
 	}
 }

@@ -202,6 +202,81 @@ class V4LabelRequestTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * @testdox An option combination with no V4 product stops with an error on the order and sends nothing.
+	 */
+	public function test_option_combination_without_a_v4_product_is_refused(): void {
+		$http    = new Failing_Http_Client();
+		$service = new V4_Label_Service(
+			new Spy_Label_Client_Factory( new Client_Factory_Settings(), $http ),
+			'v4-integration-key',
+			new NullLogger()
+		);
+		$caught  = null;
+
+		try {
+			$service->create( $this->make_post_data( 'NL', array( 'insured_shipping' => 'yes' ), array(), array() ) );
+		} catch ( \Exception $exception ) {
+			$caught = $exception;
+		}
+
+		$this->assertNotNull( $caught, 'create() must refuse the label.' );
+		$this->assertStringContainsString( 'PostNL has no product for a shipment from NL to NL with these options: insured shipping.', $caught->getMessage() );
+		$this->assertNull( $http->last_request, 'Nothing may be sent to PostNL.' );
+	}
+
+	/**
+	 * @testdox An order with "Shipment and return label" sends the outbound label on V4 without a return part.
+	 */
+	public function test_shipment_and_return_order_is_sent_on_v4_without_a_return(): void {
+		$payload = $this->request_payload( 'NL', array( 'create_shipment_return_label' => 'yes' ) );
+
+		$this->assertSame( 'NL', $payload['receiver']['address']['countryIso'] );
+		$this->assertEmpty( $payload['services'] ?? array(), 'The base parcel carries no services, so no return part.' );
+	}
+
+	/**
+	 * @testdox A pickup point on an EU order stops with an error naming the pickup point and sends nothing.
+	 */
+	public function test_pickup_point_on_eu_order_is_refused(): void {
+		$http    = new Failing_Http_Client();
+		$service = new V4_Label_Service(
+			new Spy_Label_Client_Factory( new Client_Factory_Settings(), $http ),
+			'v4-integration-key',
+			new NullLogger()
+		);
+		$caught  = null;
+
+		try {
+			$service->create(
+				$this->make_post_data(
+					'DE',
+					array( 'eu_parcel' => 'yes' ),
+					array(
+						'dropoff_points'                   => '176227',
+						'dropoff_points_address_company'   => 'Primera',
+						'dropoff_points_address_address_1' => 'Kerkstraat',
+						'dropoff_points_address_address_2' => '1',
+						'dropoff_points_address_city'      => 'Amsterdam',
+						'dropoff_points_address_postcode'  => '1017GA',
+						'dropoff_points_address_country'   => 'NL',
+						'dropoff_points_date'              => '06-10-2026',
+						'dropoff_points_time'              => '',
+					),
+					array()
+				)
+			);
+		} catch ( \Exception $exception ) {
+			$caught = $exception;
+		}
+
+		$this->assertNotNull( $caught, 'create() must refuse the label.' );
+		$this->assertStringContainsString( 'pickup point', $caught->getMessage() );
+		$this->assertStringContainsString( 'ships to DE', $caught->getMessage() );
+		$this->assertStringNotContainsString( 'Change the shipping options', $caught->getMessage() );
+		$this->assertNull( $http->last_request, 'Nothing may be sent to PostNL.' );
+	}
+
+	/**
 	 * Run create() for a new order and return the decoded request body.
 	 *
 	 * The fake transport answers 401, so create() throws after sending. A null

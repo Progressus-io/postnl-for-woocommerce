@@ -18,12 +18,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Class Service
  *
- * V4 barcode "service" — intentionally a no-op.
+ * V4 barcode "service", intentionally a no-op.
  *
- * V4 has no standalone barcode endpoint: the label call auto-issues the barcode and
- * returns it, so there is nothing for generate() to request. Order\Base takes the
- * label-first branch on V4 and never calls generate(); this class exists only so
- * Service_Factory can return a uniform Barcode_Service_Interface.
+ * V4 does have a standalone barcode endpoint (POST /shipment/delivery/v4/barcode),
+ * which Barcode\Key_Validator uses to check an API key. The label flow does not call
+ * it: labelconfirm issues the barcode and returns it with the label, so there is
+ * nothing for generate() to request. Order\Base takes the label-first branch on V4
+ * and never calls generate(); this class exists only so Service_Factory can return
+ * a uniform Barcode_Service_Interface.
  *
  * @since   6.0.0
  * @package PostNLWooCommerce\Rest_API\V4\Barcode

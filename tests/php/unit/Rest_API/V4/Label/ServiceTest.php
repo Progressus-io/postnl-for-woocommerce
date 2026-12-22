@@ -23,6 +23,7 @@ use Postnl\Sdk\Service\ShipmentDelivery\Response\ShipmentDeliveryResponseItem;
 use Postnl\Sdk\Service\ShipmentDelivery\Response\ShipmentDeliveryResponseItemsCollection;
 use PostNLWooCommerce\Rest_API\Legacy\Shipping;
 use PostNLWooCommerce\Rest_API\SDK\Client_Factory;
+use PostNLWooCommerce\Rest_API\V4\Label\Eligibility;
 use PostNLWooCommerce\Rest_API\V4\Label\Request_Builder;
 use PostNLWooCommerce\Rest_API\V4\Label\Service;
 use PostNLWooCommerce\Shipping_Method\Settings;
@@ -1430,43 +1431,68 @@ class ServiceTest extends UnitTestCase {
 		$this->assertArrayNotHasKey( 'customs', $fields['international'] );
 	}
 
-	// ── Legacy fallback barcodes ─────────────────────────────────────────────
+	// ── No legacy hand-off ───────────────────────────────────────────────────
 
 	/**
-	 * @testdox An order handed to legacy without a barcode prefetches one per collo and reports them
+	 * @testdox The V4 label service has no legacy hand-off left
 	 */
-	public function test_legacy_fallback_prefetches_the_barcodes(): void {
-		$service = $this->fallback_service();
-
-		$this->create_legacy_label( $service, array( 'main_barcode' => '' ) );
-
-		$this->assertSame( 1, $service->prefetch_calls );
-		$this->assertSame( '3SDEVC0000001', $service->pipeline_post_data['main_barcode'] );
-		$this->assertSame( array( '3SDEVC0000001', '3SDEVC0000002' ), $service->issued_barcodes() );
+	public function test_no_legacy_hand_off_remains(): void {
+		$this->assertFalse( method_exists( Service::class, 'create_legacy_label' ) );
 	}
 
 	/**
-	 * @testdox An order handed to legacy with a barcode already set prefetches nothing
+	 * @testdox The refusal for a pickup point on an international order names the pickup point and the destination
 	 */
-	public function test_legacy_fallback_keeps_a_passed_barcode(): void {
-		$service = $this->fallback_service();
+	public function test_pickup_abroad_refusal_names_the_pickup_point(): void {
+		$message = $this->refusal_message(
+			Eligibility::REASON_PICKUP_ABROAD,
+			array( 'country' => 'DE' )
+		);
 
-		$this->create_legacy_label( $service, array( 'main_barcode' => '3SDEVC1234567' ) );
-
-		$this->assertSame( 0, $service->prefetch_calls );
-		$this->assertSame( '3SDEVC1234567', $service->pipeline_post_data['main_barcode'] );
-		$this->assertSame( array(), $service->issued_barcodes() );
+		$this->assertStringContainsString( 'pickup point', $message );
+		$this->assertStringContainsString( 'ships to DE', $message );
+		$this->assertStringNotContainsString( 'Change the shipping options', $message );
 	}
 
 	/**
-	 * The V4 label service asks for no label-in-the-box return for an NL or BE store.
+	 * @testdox The refusal for an evening or morning slot within Belgium says the slot isn't available there
 	 *
-	 * @testdox The V4 label service asks for no label-in-the-box return for an NL or BE store
+	 * @testWith ["evening"]
+	 *           ["morning"]
 	 *
-	 * PostNL dropped label in the box on V4 (ClickUp 868jpv52c). A Belgian store has
-	 * no return setting, which legacy reads as '' and answers with a return barcode on
-	 * every BE>BE and BE>NL label. An NL store can pick "Label in the box". Neither may
-	 * count as a return on V4, or Eligibility sends the order back to legacy.
+	 * @param string $window Delivery window.
+	 */
+	public function test_be_window_refusal_names_the_slot( string $window ): void {
+		$message = $this->refusal_message(
+			Eligibility::REASON_BE_DELIVERY_WINDOW,
+			array( 'delivery_window' => $window )
+		);
+
+		$this->assertStringContainsString( "{$window} delivery", $message );
+		$this->assertStringContainsString( 'within Belgium', $message );
+	}
+
+	/**
+	 * Call Service::refusal_message(), which is private, via reflection.
+	 *
+	 * @param string $reason  One of the Eligibility::REASON_* constants.
+	 * @param array  $signals Signals the reason was decided on.
+	 * @return string
+	 */
+	private function refusal_message( string $reason, array $signals ): string {
+		$method = new \ReflectionMethod( Service::class, 'refusal_message' );
+		$method->setAccessible( true );
+
+		return $method->invoke( $this->service_with_logger( new Spy_Logger() ), $reason, $signals );
+	}
+
+	/**
+	 * A return asked for on the order doesn't reach the V4 eligibility check.
+	 *
+	 * @testdox A return asked for on the order doesn't reach the V4 eligibility check for an NL or BE store
+	 *
+	 * The outbound label is made on V4 without a return part, so neither the return
+	 * flags nor the store's return setting may become a signal or a mapper option.
 	 *
 	 * @testWith ["BE", "BE", ""]
 	 *           ["BE", "NL", ""]
@@ -1474,7 +1500,7 @@ class ServiceTest extends UnitTestCase {
 	 *           ["NL", "BE", "in_box"]
 	 *           ["NL", "NL", ""]
 	 */
-	public function test_v4_label_service_requests_no_label_in_the_box_return( string $origin, string $destination, string $return_type ): void {
+	public function test_return_flags_are_not_eligibility_signals( string $origin, string $destination, string $return_type ): void {
 		Settings::get_instance()->return_type = $return_type;
 
 		$service = $this->service_with_logger( new Spy_Logger() );
@@ -1485,11 +1511,17 @@ class ServiceTest extends UnitTestCase {
 
 		$post_data = array(
 			'saved_data' => array(
-				'backend' => array( 'create_return_label' => 'yes' ),
+				'backend' => array(
+					'create_return_label'          => 'yes',
+					'create_shipment_return_label' => 'yes',
+				),
 			),
 		);
 
-		$this->assertFalse( $this->gather_signals( $service, $item_info, $post_data )['has_return'] );
+		$signals = $this->gather_signals( $service, $item_info, $post_data );
+
+		$this->assertArrayNotHasKey( 'has_return', $signals );
+		$this->assertSame( array(), $signals['options'] );
 	}
 
 	/**
@@ -1507,49 +1539,6 @@ class ServiceTest extends UnitTestCase {
 		$method->setAccessible( true );
 
 		$this->assertFalse( $method->invoke( $service ) );
-	}
-
-	/**
-	 * A V4 order handed to legacy is told label in the box is unavailable.
-	 *
-	 * @testdox A V4 order handed to legacy is told label in the box is unavailable
-	 *
-	 * Shipping\Item_Info reads the flag to leave the in-box return options out of
-	 * the legacy request, so the fallback must carry it too.
-	 */
-	public function test_legacy_fallback_carries_no_label_in_the_box(): void {
-		$service = $this->fallback_service();
-
-		$this->create_legacy_label( $service, array( 'main_barcode' => '3SDEVC1234567' ) );
-
-		$this->assertFalse( $service->pipeline_post_data['label_in_the_box'] );
-	}
-
-	/**
-	 * A V4 label service whose prefetch and legacy pipeline are recorded, not run.
-	 *
-	 * @return Fallback_Spy_Label_Service
-	 */
-	private function fallback_service(): Fallback_Spy_Label_Service {
-		return new Fallback_Spy_Label_Service(
-			new Spy_Label_Client_Factory( new Client_Factory_Settings(), new Failing_Http_Client() ),
-			self::V4_KEY,
-			new NullLogger()
-		);
-	}
-
-	/**
-	 * Call Service::create_legacy_label(), which is protected, via reflection.
-	 *
-	 * @param Service $service   Service under test.
-	 * @param array   $post_data Label post data.
-	 * @return array
-	 */
-	private function create_legacy_label( Service $service, array $post_data ): array {
-		$method = new \ReflectionMethod( Service::class, 'create_legacy_label' );
-		$method->setAccessible( true );
-
-		return $method->invoke( $service, $post_data );
 	}
 
 	// ── Sender email ─────────────────────────────────────────────────────────
@@ -1851,54 +1840,6 @@ class Testable_Label_Service extends Service {
 		return $this->confirm_label( $request, $fields );
 	}
 
-}
-
-/**
- * Records the legacy fallback's barcode prefetch and pipeline call instead of
- * running them, since both need WooCommerce and a live barcode API.
- */
-class Fallback_Spy_Label_Service extends Service {
-
-	/**
-	 * How many times the prefetch ran.
-	 *
-	 * @var int
-	 */
-	public int $prefetch_calls = 0;
-
-	/**
-	 * Post data the legacy pipeline received.
-	 *
-	 * @var array
-	 */
-	public array $pipeline_post_data = array();
-
-	/**
-	 * Answer with two collo barcodes.
-	 *
-	 * @param array $label_post_data Label post data.
-	 * @return array
-	 */
-	protected function prefetch_label_barcodes( $label_post_data ) {
-		++$this->prefetch_calls;
-
-		$label_post_data['barcodes']     = array( '3SDEVC0000001', '3SDEVC0000002' );
-		$label_post_data['main_barcode'] = '3SDEVC0000001';
-
-		return $label_post_data;
-	}
-
-	/**
-	 * Record the post data instead of calling the V1 label API.
-	 *
-	 * @param array $post_data Label post data.
-	 * @return array
-	 */
-	protected function create_label_pipeline( $post_data ) {
-		$this->pipeline_post_data = $post_data;
-
-		return array();
-	}
 }
 
 /**

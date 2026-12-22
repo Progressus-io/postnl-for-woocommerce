@@ -34,8 +34,8 @@ interface Label_Service_Interface {
 	 * label record ready to be stored in _postnl_order_metadata['labels'].
 	 *
 	 * The return shape is derived from Order\Base::create_label() and
-	 * Order\Base::maybe_create_letterbox() — specifically the value those
-	 * methods return after the full pipeline:
+	 * Order\Base::maybe_create_letterbox_pipeline() — specifically the value
+	 * those methods return after the full pipeline:
 	 *   1. PostNL API call (/v1/shipment, POST, confirm=true).
 	 *   2. Validation of barcode + label content in the response.
 	 *   3. Base64 decode + file write of each label to POSTNL_UPLOADS_DIR.

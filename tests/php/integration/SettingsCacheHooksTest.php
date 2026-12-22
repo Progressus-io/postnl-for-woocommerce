@@ -421,33 +421,37 @@ class SettingsCacheHooksTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Legacy key fields that are hidden until a key is stored.
+	 * Stored legacy keys, whose fields are no longer in the form, and their getters.
 	 *
 	 * @return array
 	 */
 	public static function legacy_key_provider(): array {
 		return array(
-			'production key' => array( 'api_keys', 'OLDKEY-2' ),
-			'sandbox key'    => array( 'api_keys_sandbox', 'OLDSANDBOX-2' ),
+			'production key' => array( 'api_keys', 'OLDKEY-2', 'get_api_key' ),
+			'sandbox key'    => array( 'api_keys_sandbox', 'OLDSANDBOX-2', 'get_api_key_sandbox' ),
 		);
 	}
 
 	/**
-	 * @testdox A legacy key stored without init_settings is returned once the field list was already read.
+	 * @testdox Storing a legacy key keeps the cached field list, and its getter returns the key.
 	 *
 	 * @dataProvider legacy_key_provider
 	 *
-	 * @param string $field Legacy key field.
-	 * @param string $key   Key to store.
+	 * @param string $field  Legacy key field.
+	 * @param string $key    Key to store.
+	 * @param string $getter Settings getter for the stored key.
 	 */
-	public function test_legacy_key_stored_without_init_settings_is_returned( string $field, string $key ): void {
+	public function test_storing_a_legacy_key_keeps_the_cached_field_list( string $field, string $key, string $getter ): void {
 		$settings = $this->store_settings( 'NL', array( $field => '' ) );
 
-		$this->assertSame( '', $settings->get_country_option( $field, '' ) );
+		$this->builds = 0;
+		$settings->get_country_option( 'customer_num' );
 
 		$settings->update_option( $field, $key );
+		$settings->get_country_option( 'customer_num' );
 
-		$this->assertSame( $key, $settings->get_country_option( $field, '' ) );
+		$this->assertSame( 1, $this->builds );
+		$this->assertSame( $key, $settings->$getter() );
 	}
 
 	/**

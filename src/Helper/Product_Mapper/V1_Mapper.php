@@ -401,6 +401,16 @@ class V1_Mapper {
 							'options'     => array(),
 						),
 						array(
+							'combination' => array( 'id_check' ),
+							'code'        => '4895',
+							'options'     => array(
+								array(
+									'characteristic' => '002',
+									'option'         => '014',
+								),
+							),
+						),
+						array(
 							'combination' => array( 'id_check', 'signature_on_delivery', 'only_home_address' ),
 							'code'        => '4895',
 							'options'     => array(

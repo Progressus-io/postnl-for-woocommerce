@@ -1,6 +1,6 @@
 <?php
 /**
- * HTTP discovery strategy that hands the SDK a recording PSR-18 client.
+ * HTTP discovery strategy that hands the SDK a fake PSR-18 client.
  *
  * @package PostNLWooCommerce\Tests\Support
  */
@@ -13,7 +13,7 @@ use Http\Discovery\Strategy\DiscoveryStrategy;
 use Psr\Http\Client\ClientInterface;
 
 /**
- * HTTP discovery strategy that hands the SDK a recording PSR-18 client.
+ * HTTP discovery strategy that hands the SDK a fake PSR-18 client.
  *
  * The checkout builds its own Service_Factory and SDK client, so a test cannot
  * pass a fake client in. The SDK falls back to PSR-18 discovery when it is given
@@ -24,9 +24,9 @@ class Recording_Http_Client_Strategy implements DiscoveryStrategy {
 	/**
 	 * Client returned to the SDK, or null when the strategy is inactive.
 	 *
-	 * @var Recording_Http_Client|null
+	 * @var ClientInterface|null
 	 */
-	public static ?Recording_Http_Client $client = null;
+	public static ?ClientInterface $client = null;
 
 	/**
 	 * Offer the recording client for a PSR-18 client lookup.

@@ -2,9 +2,9 @@
 /**
  * Integration tests for Smart Returns from and to Belgium on V4.
  *
- * The Smart Return button is offered for BE shipping addresses once Smart
- * Returns run on V4. Once they do, a Belgian store's settings hide the reply
- * number choice and point to Smart Return; until then the form is unchanged.
+ * Smart Returns run on V4, so the button is offered for NL and BE shipping
+ * addresses with a validated API key, and a Belgian store's settings hide the reply
+ * number choice and point to Smart Return.
  *
  * @package PostNLWooCommerce\Tests\Integration
  */
@@ -57,7 +57,7 @@ class SmartReturnsBelgiumTest extends IntegrationTestCase {
 	private $order_ids = array();
 
 	/**
-	 * Enable Smart Return with a validated sandbox V4 key, flows off.
+	 * Enable Smart Return with a validated sandbox API key.
 	 */
 	protected function setUp(): void {
 		parent::setUp();
@@ -76,11 +76,9 @@ class SmartReturnsBelgiumTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Restore settings, store options, flags and orders.
+	 * Restore settings, store options and orders.
 	 */
 	protected function tearDown(): void {
-		remove_filter( 'postnl_sdk_enable_smart_returns', '__return_true' );
-		remove_filter( 'postnl_sdk_enable_label', '__return_true' );
 
 		foreach ( $this->order_ids as $id ) {
 			$order = wc_get_order( $id );
@@ -100,15 +98,6 @@ class SmartReturnsBelgiumTest extends IntegrationTestCase {
 		}
 
 		parent::tearDown();
-	}
-
-	/**
-	 * Skip a test that needs V4 routing when the PostNL SDK is not installed.
-	 */
-	private function require_sdk(): void {
-		if ( ! class_exists( \Postnl\Sdk\Client\ClientBuilder::class ) ) {
-			$this->markTestSkipped( 'The PostNL SDK is not installed, so no flow can run on V4.' );
-		}
 	}
 
 	/**
@@ -173,46 +162,38 @@ class SmartReturnsBelgiumTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * @testdox The Smart Return button shows for a BE address only when Smart Returns run on V4.
+	 * @testdox With a validated API key the Smart Return button shows for NL and BE addresses, and never for other countries.
 	 */
-	public function test_button_for_be_address_follows_the_v4_flow(): void {
-		$this->assertStringNotContainsString( 'button-send-smart-return', $this->button_html( 'BE' ) );
-
-		$this->require_sdk();
-		add_filter( 'postnl_sdk_enable_smart_returns', '__return_true' );
-
+	public function test_button_for_nl_and_be_addresses(): void {
+		$this->assertStringContainsString( 'button-send-smart-return', $this->button_html( 'NL' ) );
 		$this->assertStringContainsString( 'button-send-smart-return', $this->button_html( 'BE' ) );
-	}
-
-	/**
-	 * @testdox The Smart Return button keeps showing for NL addresses and never for other countries.
-	 */
-	public function test_button_for_nl_and_other_addresses(): void {
-		$this->assertStringContainsString( 'button-send-smart-return', $this->button_html( 'NL' ) );
-
-		add_filter( 'postnl_sdk_enable_smart_returns', '__return_true' );
-
-		$this->assertStringContainsString( 'button-send-smart-return', $this->button_html( 'NL' ) );
 		$this->assertStringNotContainsString( 'button-send-smart-return', $this->button_html( 'DE' ) );
 	}
 
 	/**
-	 * @testdox With Smart Return off, the BE button stays hidden even when Smart Returns run on V4.
+	 * @testdox Without a validated API key there is no Smart Return button.
 	 */
-	public function test_be_button_needs_smart_return_enabled(): void {
-		$this->require_sdk();
-		add_filter( 'postnl_sdk_enable_smart_returns', '__return_true' );
-		Settings::get_instance()->settings['activate_smart_return'] = 'no';
+	public function test_no_button_without_a_validated_key(): void {
+		Settings::get_instance()->set_api_key_new_validated( false, null, true );
 
+		$this->assertStringNotContainsString( 'button-send-smart-return', $this->button_html( 'NL' ) );
 		$this->assertStringNotContainsString( 'button-send-smart-return', $this->button_html( 'BE' ) );
 	}
 
 	/**
-	 * @testdox Saving a BE store's settings with Smart Returns on V4 keeps the hidden reply number values.
+	 * @testdox With Smart Return off, the button stays hidden.
 	 */
-	public function test_saving_be_settings_on_v4_keeps_hidden_values(): void {
-		$this->require_sdk();
-		add_filter( 'postnl_sdk_enable_smart_returns', '__return_true' );
+	public function test_button_needs_smart_return_enabled(): void {
+		Settings::get_instance()->settings['activate_smart_return'] = 'no';
+
+		$this->assertStringNotContainsString( 'button-send-smart-return', $this->button_html( 'NL' ) );
+		$this->assertStringNotContainsString( 'button-send-smart-return', $this->button_html( 'BE' ) );
+	}
+
+	/**
+	 * @testdox Saving a BE store's settings keeps the hidden reply number values.
+	 */
+	public function test_saving_be_settings_keeps_hidden_values(): void {
 		update_option( 'woocommerce_default_country', 'BE' );
 
 		$option = 'woocommerce_' . POSTNL_SETTINGS_ID . '_settings';
@@ -262,39 +243,24 @@ class SmartReturnsBelgiumTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * @testdox uses_v4_for() reports the per-flow V4 routing.
+	 * @testdox has_validated_key() follows the validated API key of the current environment.
 	 */
-	public function test_uses_v4_for_reports_the_flow(): void {
-		$factory = new Service_Factory( Settings::get_instance() );
+	public function test_has_validated_key_follows_the_settings(): void {
+		$settings = Settings::get_instance();
 
-		$this->assertFalse( $factory->uses_v4_for( 'smart_returns' ) );
+		$this->assertTrue( ( new Service_Factory( $settings ) )->has_validated_key() );
 
-		$this->require_sdk();
-		add_filter( 'postnl_sdk_enable_smart_returns', '__return_true' );
+		$settings->settings['api_keys_sandbox_new'] = 'another-key';
+		$this->assertFalse( ( new Service_Factory( $settings ) )->has_validated_key(), 'A key that was not validated does not count.' );
 
-		$this->assertTrue( $factory->uses_v4_for( 'smart_returns' ) );
-		$this->assertFalse( $factory->uses_v4_for( 'label' ) );
+		$settings->settings['environment_mode'] = 'production';
+		$this->assertFalse( ( new Service_Factory( $settings ) )->has_validated_key(), 'A sandbox validation does not count in production.' );
 	}
 
 	/**
-	 * @testdox A BE store keeps "Return to home address" and the freepost fields until Smart Returns run on V4.
+	 * @testdox A BE store's settings hide the reply number choice; an NL store keeps it.
 	 */
-	public function test_be_store_keeps_reply_number_choice_until_v4(): void {
-		$be = $this->form_fields( 'BE' );
-
-		$this->assertArrayHasKey( 'return_address_or_reply_no', $be );
-		$this->assertArrayHasKey( 'freepost_zip', $be );
-		$this->assertArrayHasKey( 'freepost_city', $be );
-		$this->assertArrayHasKey( 'return_address_street', $be );
-	}
-
-	/**
-	 * @testdox With Smart Returns on V4 a BE store's settings hide the reply number choice; an NL store keeps it.
-	 */
-	public function test_be_store_hides_reply_number_choice_on_v4(): void {
-		$this->require_sdk();
-		add_filter( 'postnl_sdk_enable_smart_returns', '__return_true' );
-
+	public function test_be_store_hides_reply_number_choice(): void {
 		$be = $this->form_fields( 'BE' );
 
 		$this->assertArrayNotHasKey( 'return_address_or_reply_no', $be );
@@ -312,38 +278,13 @@ class SmartReturnsBelgiumTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Flow flags and the Return Settings note a BE store gets for them.
-	 *
-	 * @return array<string, array{0:string[],1:string|null}>
+	 * @testdox A BE store's settings note says label in the box is gone and points to Smart Return.
 	 */
-	public static function be_notes(): array {
-		$label = 'Label in the box is not available with the new PostNL APIs.';
-		$smart = 'You can offer returns with Smart Return. Returns are sent to your return address below.';
-
-		return array(
-			'labels on V4'              => array( array( 'label' ), $label ),
-			'Smart Returns on V4'       => array( array( 'smart_returns' ), $smart ),
-			'both on V4'                => array( array( 'label', 'smart_returns' ), $label . ' ' . $smart ),
+	public function test_be_store_note(): void {
+		$this->assertSame(
+			'Label in the box is not available with the new PostNL APIs. You can offer returns with Smart Return. Returns are sent to your return address below.',
+			$this->form_fields( 'BE' )['return_settings_title']['description']
 		);
-	}
-
-	/**
-	 * @testdox A BE store's settings note follows each V4 flow: label in the box gone, and the pointer to Smart Return.
-	 *
-	 * @dataProvider be_notes
-	 *
-	 * @param string[] $flows Flows switched to V4.
-	 * @param string   $note  Expected Return Settings description.
-	 */
-	public function test_be_store_note_follows_the_v4_flows( array $flows, string $note ): void {
-		$this->assertArrayNotHasKey( 'description', $this->form_fields( 'BE' )['return_settings_title'] );
-
-		$this->require_sdk();
-		foreach ( $flows as $flow ) {
-			add_filter( 'postnl_sdk_enable_' . $flow, '__return_true' );
-		}
-
-		$this->assertSame( $note, $this->form_fields( 'BE' )['return_settings_title']['description'] );
 	}
 
 	/**

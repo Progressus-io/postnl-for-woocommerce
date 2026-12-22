@@ -20,9 +20,9 @@ use PostNLWooCommerce\Tests\UnitTestCase;
  * derived from the original Mapping.php data. None of the expected values are
  * generated at runtime from V1_Mapper itself.
  *
- * Combination count: 89 total across all origin × destination × service entries.
+ * Combination count: 90 total across all origin × destination × service entries.
  * (The task description estimated 72; the actual tally from Mapping.php is 89,
- * including letterbox_48 → 2948 from the Letterbox 24h/48h feature.)
+ * including letterbox_48 → 2948 from the Letterbox 24h/48h feature, plus the BE→NL age check alone → 4895.)
  *
  * @covers \PostNLWooCommerce\Helper\Product_Mapper\V1_Mapper
  */
@@ -60,7 +60,7 @@ class V1_MapperTest extends UnitTestCase {
 	// -------------------------------------------------------------------------
 
 	/**
-	 * @testdox products_data() contains exactly 89 combination entries across all zones
+	 * @testdox products_data() contains exactly 90 combination entries across all zones
 	 */
 	public function test_products_data_total_combination_count(): void {
 		$data  = V1_Mapper::products_data();
@@ -73,9 +73,9 @@ class V1_MapperTest extends UnitTestCase {
 			}
 		}
 		$this->assertSame(
-			89,
+			90,
 			$count,
-			'products_data() must contain exactly 89 combination entries (V1 golden-master count).'
+			'products_data() must contain exactly 90 combination entries (V1 golden-master count).'
 		);
 	}
 
@@ -528,6 +528,9 @@ class V1_MapperTest extends UnitTestCase {
 
 			'BE→NL/dd: [signature_on_delivery,only_home_address] → 4894'
 				=> array( 'BE', 'NL', 'delivery_day', array( 'signature_on_delivery', 'only_home_address' ), '4894', array() ),
+
+			'BE→NL/dd: [id_check] → 4895'
+				=> array( 'BE', 'NL', 'delivery_day', array( 'id_check' ), '4895', $id_check_opt ),
 
 			'BE→NL/dd: [id_check,signature_on_delivery,only_home_address] → 4895'
 				=> array( 'BE', 'NL', 'delivery_day', array( 'id_check', 'signature_on_delivery', 'only_home_address' ), '4895', $id_check_opt ),

@@ -39,11 +39,9 @@ class Letterbox_Service extends Order_Base implements Label_Service_Interface {
 	/**
 	 * Create a PostNL letterbox label and return the normalized label record.
 	 *
-	 * Delegates to Order\Base::maybe_create_letterbox_pipeline() — not the public
-	 * maybe_create_letterbox() — because this service extends Order\Base and that
-	 * public method now routes through the factory; calling it here would recurse.
-	 * The pipeline uses the Letterbox\Client and returns the normalized labels
-	 * array ready to be stored as _postnl_order_metadata['labels'].
+	 * Delegates to Order\Base::maybe_create_letterbox_pipeline(), which uses the
+	 * Letterbox\Client and returns the normalized labels array ready to be stored
+	 * as _postnl_order_metadata['labels'].
 	 *
 	 * Callers must ensure $post_data['saved_data']['backend']['letterbox'] === 'yes'
 	 * so the pipeline guard inside maybe_create_letterbox_pipeline() does not short-circuit.

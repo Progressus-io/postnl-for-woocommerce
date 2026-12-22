@@ -82,6 +82,21 @@ class LabelSandboxTest extends Sandbox_Test_Case {
 	}
 
 	/**
+	 * Next Monday to Thursday after today: PostNL has no Saturday morning delivery.
+	 *
+	 * @return \DateTimeImmutable
+	 */
+	private function handover_date(): \DateTimeImmutable {
+		$day = new \DateTimeImmutable( 'tomorrow', new \DateTimeZone( 'Europe/Amsterdam' ) );
+
+		while ( (int) $day->format( 'N' ) > 4 ) {
+			$day = $day->modify( '+1 day' );
+		}
+
+		return $day;
+	}
+
+	/**
 	 * Builder input for a domestic NL parcel with morning delivery.
 	 *
 	 * @return array
@@ -116,6 +131,7 @@ class LabelSandboxTest extends Sandbox_Test_Case {
 				'resolution'  => 200,
 			),
 			'services'      => array( 'deliveryWindow' => 'morning' ),
+			'handover_date' => $this->handover_date(),
 		);
 	}
 }

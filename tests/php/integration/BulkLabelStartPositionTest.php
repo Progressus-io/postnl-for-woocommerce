@@ -14,12 +14,18 @@ use PostNLWooCommerce\Order\Base;
 use PostNLWooCommerce\Order\Bulk;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
+use PostNLWooCommerce\Tests\Support\Fake_V4_Transport;
+use PostNLWooCommerce\Tests\Support\Recording_Http_Client;
+use PostNLWooCommerce\Tests\Support\Validated_Api_Key;
 
 /**
  * Sends the request's start position through the bulk action, Bulk::merge_bulk_labels() and
  * Order\Base::maybe_merge_labels(), with label format A4.
  */
 class BulkLabelStartPositionTest extends IntegrationTestCase {
+
+	use Fake_V4_Transport;
+	use Validated_Api_Key;
 
 	/**
 	 * Options changed by the tests, with their original values.
@@ -55,13 +61,6 @@ class BulkLabelStartPositionTest extends IntegrationTestCase {
 	 * @var int[]
 	 */
 	private $order_ids = array();
-
-	/**
-	 * Barcodes handed out by the faked barcode endpoint.
-	 *
-	 * @var int
-	 */
-	private $barcode_count = 0;
 
 	/**
 	 * Bulk handler whose hooks are removed in tearDown.
@@ -104,15 +103,26 @@ class BulkLabelStartPositionTest extends IntegrationTestCase {
 		Settings::get_instance()->settings['return_shipment_and_labels'] = 'none';
 		Settings::get_instance()->settings['auto_complete_order']        = 'no';
 		Settings::get_instance()->settings['woocommerce_email']          = 'no';
+		Settings::get_instance()->settings['environment_mode']           = 'sandbox';
+		Settings::get_instance()->settings['customer_code']              = 'DEVC';
+		Settings::get_instance()->settings['customer_num']               = '11223344';
 
-		add_filter( 'pre_http_request', array( $this, 'fake_postnl_api' ), 10, 3 );
+		// Labels only run on V4 with a validated key; the fake transport answers the label call.
+		$this->set_validated_api_key( 'test-v4-key' );
+		$this->fake_v4_transport( new Recording_Http_Client( $this->v4_label_response() ) );
+		add_filter( 'pre_http_request', array( $this, 'block_postnl_http' ), 10, 3 );
+
+		// Only a label write creates the folder, and the merge tests write there without one.
+		wp_mkdir_p( POSTNL_UPLOADS_DIR );
 	}
 
 	/**
 	 * Remove generated files and orders and restore the settings, options and request.
 	 */
 	protected function tearDown(): void {
-		remove_filter( 'pre_http_request', array( $this, 'fake_postnl_api' ), 10 );
+		remove_filter( 'pre_http_request', array( $this, 'block_postnl_http' ), 10 );
+		$this->restore_v4_transport();
+		$this->clear_validated_api_key();
 
 		if ( null !== $this->hooked_bulk ) {
 			$this->unhook( $this->hooked_bulk );
@@ -159,41 +169,41 @@ class BulkLabelStartPositionTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Answer the legacy barcode and label endpoints with a barcode and an A6 label PDF.
+	 * Labelconfirm response with one shipment item carrying an A6 label PDF.
+	 *
+	 * @return string
+	 */
+	private function v4_label_response(): string {
+		return (string) wp_json_encode(
+			array(
+				'items' => array(
+					array(
+						'barcode' => '3SDEVC0000001',
+						'labels'  => array(
+							array(
+								'label'      => base64_encode( $this->a6_label_content() ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+								'outputType' => 'pdf',
+								'labelType'  => 'Label',
+							),
+						),
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Refuse any PostNL request outside the fake V4 transport, so no label reaches PostNL.
 	 *
 	 * @param false|array $response Short-circuit response.
 	 * @param array       $args     Request arguments.
 	 * @param string      $url      Request URL.
 	 *
-	 * @return false|array
+	 * @return false|\WP_Error
 	 */
-	public function fake_postnl_api( $response, $args, $url ) {
-		if ( false !== strpos( $url, '/shipment/v1_1/barcode' ) ) {
-			++$this->barcode_count;
-
-			return $this->http_json( array( 'Barcode' => sprintf( '3SPRTEST%04d', $this->barcode_count ) ) );
-		}
-
-		if ( false !== strpos( $url, '/v1/shipment' ) ) {
-			$request = json_decode( (string) $args['body'], true );
-			$barcode = $request['Shipments'][0]['Barcode'] ?? '3SPRTEST0000';
-
-			return $this->http_json(
-				array(
-					'ResponseShipments' => array(
-						array(
-							'Barcode' => $barcode,
-							'Labels'  => array(
-								array(
-									'Content'    => base64_encode( $this->a6_label_content() ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
-									'Labeltype'  => 'Label',
-									'OutputType' => 'PDF',
-								),
-							),
-						),
-					),
-				)
-			);
+	public function block_postnl_http( $response, $args, $url ) {
+		if ( false !== strpos( $url, 'postnl.nl' ) ) {
+			return new \WP_Error( 'postnl_test_blocked', 'PostNL requests are blocked in this test: ' . $url );
 		}
 
 		return $response;
@@ -216,26 +226,6 @@ class BulkLabelStartPositionTest extends IntegrationTestCase {
 				}
 			}
 		}
-	}
-
-	/**
-	 * Build a 200 JSON response for pre_http_request.
-	 *
-	 * @param array $body Response body.
-	 *
-	 * @return array
-	 */
-	private function http_json( array $body ): array {
-		return array(
-			'headers'  => array(),
-			'body'     => wp_json_encode( $body ),
-			'response' => array(
-				'code'    => 200,
-				'message' => 'OK',
-			),
-			'cookies'  => array(),
-			'filename' => null,
-		);
 	}
 
 	/**

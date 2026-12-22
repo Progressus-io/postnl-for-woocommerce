@@ -23,6 +23,7 @@ use PostNLWooCommerce\Tests\IntegrationTestCase;
 use PostNLWooCommerce\Tests\Support\Client_Factory_Settings;
 use PostNLWooCommerce\Tests\Support\Failing_Http_Client;
 use PostNLWooCommerce\Tests\Support\Spy_Label_Client_Factory;
+use PostNLWooCommerce\Utils;
 use Psr\Log\NullLogger;
 
 /**
@@ -103,6 +104,23 @@ class BeStoreAdultsOnlyPickupTest extends IntegrationTestCase {
 		$payload = $this->order_screen_payload( $this->make_pickup_order() );
 
 		$this->assertArrayNotHasKey( 'minimalAgeCheck', $payload['services'] ?? array() );
+	}
+
+	/**
+	 * @testdox The orders list shows no ID Check for a BE store's 18+ order to an NL pickup point.
+	 */
+	public function test_be_store_orders_list_shows_no_id_check(): void {
+		$this->use_store( 'BE' );
+
+		$order   = wc_get_order( $this->make_pickup_order() );
+		$handler = new class() extends Single {
+			/**
+			 * Register no hooks.
+			 */
+			public function init_hooks() {}
+		};
+
+		$this->assertStringNotContainsString( 'ID Check', Utils::generate_shipping_options_html( $handler->get_shipping_options( $order ), $order->get_id() ) );
 	}
 
 	/**

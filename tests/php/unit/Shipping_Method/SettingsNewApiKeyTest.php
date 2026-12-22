@@ -400,6 +400,23 @@ class SettingsNewApiKeyTest extends UnitTestCase {
 	}
 
 	/**
+	 * A stored old key no longer connects, so no reason may suggest it still does.
+	 *
+	 * @testdox build_new_key_status says no key works for every failure reason, with or without an old key.
+	 * @dataProvider entered_reason_provider
+	 *
+	 * @param string $reason Persisted failure reason.
+	 */
+	public function test_build_status_every_reason_says_no_key_works( string $reason ): void {
+		foreach ( array( 'OLDKEY', '' ) as $old_key ) {
+			$summary = $this->sut->build_new_key_status( 'NEWKEY', $old_key, false, false, true, $reason )['summary'];
+
+			$this->assertStringEndsWith( 'The plug-in has no working key to connect with yet.', $summary );
+			$this->assertStringNotContainsStringIgnoringCase( 'old key', $summary );
+		}
+	}
+
+	/**
 	 * @return array<string, array{string, string, string}>
 	 */
 	public static function entered_reason_provider(): array {

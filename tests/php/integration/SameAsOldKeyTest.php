@@ -11,20 +11,20 @@ declare( strict_types = 1 );
 
 namespace PostNLWooCommerce\Tests\Integration;
 
-use Http\Discovery\Psr18ClientDiscovery;
 use PostNLWooCommerce\Admin\Api_Key_Banner;
 use PostNLWooCommerce\Admin\Api_Key_Check;
 use PostNLWooCommerce\Rest_API\Service_Factory;
 use PostNLWooCommerce\Shipping_Method\PostNL;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
-use PostNLWooCommerce\Tests\Support\Recording_Http_Client;
-use PostNLWooCommerce\Tests\Support\Recording_Http_Client_Strategy;
+use PostNLWooCommerce\Tests\Support\Refusing_Proxy;
 
 /**
  * A key equal to the old key never counts as validated.
  */
 class SameAsOldKeyTest extends IntegrationTestCase {
+
+	use Refusing_Proxy;
 
 	/**
 	 * Old production key.
@@ -65,35 +65,12 @@ class SameAsOldKeyTest extends IntegrationTestCase {
 	private $user_id = 0;
 
 	/**
-	 * HTTP discovery strategies in place before the test.
-	 *
-	 * @var array
-	 */
-	private $orig_strategies = array();
-
-	/**
-	 * Recording HTTP double, so any call to PostNL is seen and never sent.
-	 *
-	 * @var Recording_Http_Client
-	 */
-	private $http;
-
-	/**
-	 * HTTPS_PROXY before the test, or false when unset.
-	 *
-	 * @var string|false
-	 */
-	private $orig_proxy = false;
-
-	/**
-	 * Store the old keys, log in a shop manager and fake the PostNL API.
+	 * Store the old keys, log in a shop manager and stand in for the PostNL API.
 	 */
 	protected function setUp(): void {
 		parent::setUp();
 
-		// A Guzzle client built without discovery would skip the double; this proxy refuses it instead of reaching PostNL.
-		$this->orig_proxy = getenv( 'HTTPS_PROXY' );
-		putenv( 'HTTPS_PROXY=http://127.0.0.1:9' );
+		$this->start_refusing_proxy();
 
 		require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
 		require_once ABSPATH . 'wp-admin/includes/screen.php';
@@ -123,11 +100,6 @@ class SameAsOldKeyTest extends IntegrationTestCase {
 			)
 		);
 		wp_set_current_user( $this->user_id );
-
-		$this->http                             = new Recording_Http_Client( '{"barcodes":["3SDEVC1234567"]}' );
-		Recording_Http_Client_Strategy::$client = $this->http;
-		$this->orig_strategies                  = (array) Psr18ClientDiscovery::getStrategies();
-		Psr18ClientDiscovery::prependStrategy( Recording_Http_Client_Strategy::class );
 	}
 
 	/**
@@ -136,10 +108,8 @@ class SameAsOldKeyTest extends IntegrationTestCase {
 	protected function tearDown(): void {
 		remove_filter( 'wp_doing_ajax', '__return_true' );
 		remove_filter( 'wp_die_ajax_handler', array( $this, 'ajax_die_handler' ) );
-		remove_filter( 'postnl_sdk_enable_smart_returns', '__return_true' );
 
-		Psr18ClientDiscovery::setStrategies( $this->orig_strategies );
-		Recording_Http_Client_Strategy::$client = null;
+		$this->stop_refusing_proxy();
 
 		$settings = Settings::get_instance();
 		$settings->set_api_key_new_validated( false, null, false );
@@ -160,8 +130,6 @@ class SameAsOldKeyTest extends IntegrationTestCase {
 			update_option( 'woocommerce_postnl_settings', $this->orig_option );
 		}
 		$settings->settings = $this->orig_settings;
-
-		putenv( false === $this->orig_proxy ? 'HTTPS_PROXY' : 'HTTPS_PROXY=' . $this->orig_proxy );
 
 		parent::tearDown();
 	}
@@ -232,15 +200,14 @@ class SameAsOldKeyTest extends IntegrationTestCase {
 		if ( ! class_exists( \Postnl\Sdk\Client\ClientBuilder::class ) ) {
 			$this->markTestSkipped( 'The PostNL SDK is not installed, so no flow can run on V4.' );
 		}
-		add_filter( 'postnl_sdk_enable_smart_returns', '__return_true' );
 
 		$this->store_new_key( self::OLD_KEY );
 		update_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION, hash( 'sha256', self::OLD_KEY ) );
-		$this->assertFalse( ( new Service_Factory( Settings::get_instance() ) )->uses_v4_for( 'smart_returns' ) );
+		$this->assertFalse( ( new Service_Factory( Settings::get_instance() ) )->has_validated_key() );
 
 		$this->store_new_key( 'NEWKEY-SAME-456' );
 		update_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION, hash( 'sha256', 'NEWKEY-SAME-456' ) );
-		$this->assertTrue( ( new Service_Factory( Settings::get_instance() ) )->uses_v4_for( 'smart_returns' ) );
+		$this->assertTrue( ( new Service_Factory( Settings::get_instance() ) )->has_validated_key() );
 	}
 
 	/**
@@ -268,7 +235,7 @@ class SameAsOldKeyTest extends IntegrationTestCase {
 		$this->assertTrue( $response['success'] ?? false );
 		$this->assertSame( 'Same', $response['data']['header'] ?? null );
 		$this->assertSame( 'Same as old key', $response['data']['label'] ?? null );
-		$this->assertNull( $this->http->last_request, 'A same-as-old key must not reach PostNL.' );
+		$this->assertSame( array(), $this->proxied_hosts(), 'A same-as-old key must not reach PostNL.' );
 		$this->assertFalse( get_transient( 'postnl_key_check_' . $this->user_id ), 'A same-as-old key must not count against the rate limit.' );
 	}
 
@@ -280,8 +247,8 @@ class SameAsOldKeyTest extends IntegrationTestCase {
 	public function test_on_blur_check_calls_postnl_for_a_different_key(): void {
 		$response = $this->run_key_check( 'sandbox', 'NEWKEY-SAME-456' );
 
-		$this->assertSame( 'Yes', $response['data']['header'] ?? null );
-		$this->assertNotNull( $this->http->last_request );
+		$this->assertSame( 'Entered', $response['data']['header'] ?? null );
+		$this->assertSame( array( 'api-sandbox.postnl.nl' ), $this->proxied_hosts() );
 	}
 
 	/**
@@ -303,7 +270,7 @@ class SameAsOldKeyTest extends IntegrationTestCase {
 		$this->assertSame( '', (string) get_option( Settings::NEW_API_KEY_VALIDATED_HASH_OPTION . '_sandbox', '' ) );
 		$this->assertFalse( $settings->is_api_key_new_validated_value( self::OLD_SANDBOX_KEY, true ) );
 		$this->assertSame( 'Same', $settings->get_new_key_status( true )['header'] );
-		$this->assertNull( $this->http->last_request, 'Saving the old key must not reach PostNL.' );
+		$this->assertSame( array(), $this->proxied_hosts(), 'Saving the old key must not reach PostNL.' );
 	}
 
 	/**

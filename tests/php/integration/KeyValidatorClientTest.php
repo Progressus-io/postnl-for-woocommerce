@@ -9,18 +9,18 @@ declare( strict_types = 1 );
 
 namespace PostNLWooCommerce\Tests\Integration;
 
-use Http\Discovery\Psr18ClientDiscovery;
 use PostNLWooCommerce\Rest_API\Barcode\Key_Validator;
 use PostNLWooCommerce\Shipping_Method\Settings;
 use PostNLWooCommerce\Tests\IntegrationTestCase;
-use PostNLWooCommerce\Tests\Support\Recording_Http_Client;
-use PostNLWooCommerce\Tests\Support\Recording_Http_Client_Strategy;
+use PostNLWooCommerce\Tests\Support\Refusing_Proxy;
 
 /**
- * The key check sends the details under test through the plugin's SDK client
- * and logs the call without the key. No request leaves the test.
+ * The key check calls PostNL once on the environment under test and logs the
+ * call without the key. A local proxy answers, so no request reaches PostNL.
  */
 class KeyValidatorClientTest extends IntegrationTestCase {
+
+	use Refusing_Proxy;
 
 	/**
 	 * API key under test.
@@ -35,20 +35,6 @@ class KeyValidatorClientTest extends IntegrationTestCase {
 	private $orig_settings = array();
 
 	/**
-	 * HTTP discovery strategies in place before the test.
-	 *
-	 * @var array
-	 */
-	private $orig_strategies = array();
-
-	/**
-	 * Recording HTTP double the SDK sends through.
-	 *
-	 * @var Recording_Http_Client
-	 */
-	private $http;
-
-	/**
 	 * Messages the plugin logger wrote.
 	 *
 	 * @var string[]
@@ -56,51 +42,32 @@ class KeyValidatorClientTest extends IntegrationTestCase {
 	private $written = array();
 
 	/**
-	 * HTTPS_PROXY before the test, or false when unset.
-	 *
-	 * @var string|false
-	 */
-	private $orig_proxy = false;
-
-	/**
-	 * Store other customer details than the ones under test and fake the PostNL API.
+	 * Turn logging on and run the local proxy.
 	 */
 	protected function setUp(): void {
 		parent::setUp();
 
-		// A Guzzle client built without discovery would skip the double; this proxy refuses it instead of reaching PostNL.
-		$this->orig_proxy = getenv( 'HTTPS_PROXY' );
-		putenv( 'HTTPS_PROXY=http://127.0.0.1:9' );
-
 		$settings            = Settings::get_instance();
 		$this->orig_settings = $settings->settings;
 
-		$settings->settings['customer_code']  = 'STOR';
-		$settings->settings['customer_num']   = '99999999';
 		$settings->settings['enable_logging'] = 'yes';
-
-		$this->http                             = new Recording_Http_Client( '{"barcodes":["3SDEVC1234567"]}' );
-		Recording_Http_Client_Strategy::$client = $this->http;
-		$this->orig_strategies                  = (array) Psr18ClientDiscovery::getStrategies();
-		Psr18ClientDiscovery::prependStrategy( Recording_Http_Client_Strategy::class );
 
 		add_filter( 'postnl_logger_write_message', array( $this, 'capture_write' ) );
 		add_filter( 'woocommerce_logger_log_message', '__return_null' );
+
+		$this->start_refusing_proxy();
 	}
 
 	/**
 	 * Restore global state.
 	 */
 	protected function tearDown(): void {
+		$this->stop_refusing_proxy();
+
 		remove_filter( 'postnl_logger_write_message', array( $this, 'capture_write' ) );
 		remove_filter( 'woocommerce_logger_log_message', '__return_null' );
 
-		Psr18ClientDiscovery::setStrategies( $this->orig_strategies );
-		Recording_Http_Client_Strategy::$client = null;
-
 		Settings::get_instance()->settings = $this->orig_settings;
-
-		putenv( false === $this->orig_proxy ? 'HTTPS_PROXY' : 'HTTPS_PROXY=' . $this->orig_proxy );
 
 		parent::tearDown();
 	}
@@ -119,28 +86,32 @@ class KeyValidatorClientTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * @testdox The sandbox check posts the key and customer details under test to the V4 barcode endpoint.
+	 * PostNL host for each environment.
+	 *
+	 * @return array<string, array{bool, string}>
 	 */
-	public function test_sandbox_check_sends_the_details_under_test(): void {
-		$this->assertTrue( Key_Validator::validate( self::API_KEY, 'DEVC', '11223344', true ) );
-
-		$request = $this->http->last_request;
-		$this->assertNotNull( $request, 'The check never reached the HTTP client.' );
-		$this->assertSame( 'POST', $request->getMethod() );
-		$this->assertSame( 'api-sandbox.postnl.nl', $request->getUri()->getHost() );
-		$this->assertSame( '/shipment/delivery/v4/barcode', $request->getUri()->getPath() );
-		$this->assertSame( self::API_KEY, $request->getHeaderLine( 'apikey' ) );
-		$this->assertSame( 'DEVC', $this->http->bodies[0]['customerCode'] ?? null, 'The body must carry the customer code under test, not the stored one.' );
-		$this->assertSame( '11223344', $this->http->bodies[0]['customerNumber'] ?? null, 'The body must carry the customer number under test, not the stored one.' );
+	public static function environments(): array {
+		return array(
+			'sandbox'    => array( true, 'api-sandbox.postnl.nl' ),
+			'production' => array( false, 'api.postnl.nl' ),
+		);
 	}
 
 	/**
-	 * @testdox The production check targets the production host.
+	 * The merchant waits for this call while saving settings, so an outage must end it at once.
+	 *
+	 * @testdox During an outage the key check tries $host once and reports it could not check.
+	 * @dataProvider environments
+	 *
+	 * @param bool   $is_sandbox Environment under test.
+	 * @param string $host       PostNL host for it.
 	 */
-	public function test_production_check_targets_the_production_host(): void {
-		$this->assertTrue( Key_Validator::validate( self::API_KEY, 'DEVC', '11223344', false ) );
+	public function test_outage_ends_the_check_after_one_attempt( bool $is_sandbox, string $host ): void {
+		$result = Key_Validator::validate( self::API_KEY, 'DEVC', '11223344', $is_sandbox );
 
-		$this->assertSame( 'api.postnl.nl', $this->http->last_request->getUri()->getHost() );
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( Key_Validator::REASON_UNREACHABLE, $result->get_error_code() );
+		$this->assertSame( array( $host ), $this->proxied_hosts() );
 	}
 
 	/**

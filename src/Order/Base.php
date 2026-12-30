@@ -1851,7 +1851,7 @@ abstract class Base {
 	public function is_v4_label( $order ) {
 		$order_data = $order->get_meta( $this->meta_name );
 
-		return self::is_v4_label_record( is_array( $order_data ) ? ( $order_data['labels'] ?? array() ) : array() );
+		return self::is_v4_label_record( $order_data['labels'] ?? array() );
 	}
 
 	/**
@@ -1868,10 +1868,6 @@ abstract class Base {
 	 * @since 6.0.0
 	 */
 	public static function is_v4_label_record( $labels ) {
-		if ( ! is_array( $labels ) || ! isset( $labels['label'] ) || ! is_array( $labels['label'] ) ) {
-			return false;
-		}
-
 		return 'v4' === ( $labels['label']['api_version'] ?? '' );
 	}
 }

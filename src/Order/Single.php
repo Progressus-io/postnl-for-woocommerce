@@ -356,19 +356,51 @@ class Single extends Base {
 	}
 
 	/**
-	 * Adds an 'Activate return function' button.
+	 * Check if the return function can be activated for the order.
 	 *
-	 * Labels created on V4 never get the button; only labels created before the V4 upgrade can be activated.
+	 * Shared by the button and the AJAX handler. Only an existing outbound label created
+	 * before the V4 upgrade qualifies.
+	 *
+	 * @param \WC_Order $order Order object.
+	 *
+	 * @return bool
+	 *
+	 * @since 6.0.0
+	 */
+	public function is_return_function_available( $order ) {
+		if ( ! $this->have_label_file( $order ) || $this->is_v4_label( $order ) ) {
+			return false;
+		}
+
+		return $this->return_function_settings_allow( $order );
+	}
+
+	/**
+	 * Check the store settings and the order route the return function needs.
+	 *
+	 * @param \WC_Order $order Order object.
+	 *
+	 * @return bool
+	 *
+	 * @since 6.0.0
+	 */
+	protected function return_function_settings_allow( $order ) {
+		return 'shipping_return' === $this->settings->get_return_shipment_and_labels()
+			&& 'no' === $this->settings->get_return_shipment_and_labels_all()
+			&& 'NL' === $order->get_shipping_country()
+			&& 'NL' === Utils::get_base_country()
+			&& ! Utils::is_order_eligible_auto_letterbox( $order );
+	}
+
+	/**
+	 * Adds an 'Activate return function' button.
 	 *
 	 * @param \WC_Order $order Order object.
 	 */
 	public function activate_return_function_html( $order ) {
-		if ( $this->is_v4_label( $order ) ) {
-			return;
-		}
-
-		if ( 'shipping_return' === $this->settings->get_return_shipment_and_labels() && 'no' === $this->settings->get_return_shipment_and_labels_all() && 'NL' === $order->get_shipping_country() && 'NL' === Utils::get_base_country() && ! Utils::is_order_eligible_auto_letterbox( $order ) ) {
+		if ( $this->is_return_function_available( $order ) ) {
 			?>
+			<div class="postnl-activate-return">
 			<hr id="postnl_break_2">
 			<p class="form-field">
 
@@ -382,6 +414,7 @@ class Single extends Base {
 					<?php esc_html_e( 'Click here to activate the return function of this label', 'postnl-for-woocommerce' ); ?>
 				</div>
 			</p>
+			</div>
 			<?php
 		}
 	}
@@ -643,12 +676,16 @@ class Single extends Base {
 				throw new \Exception( esc_html__( 'Order does not exist!', 'postnl-for-woocommerce' ) );
 			}
 
-			if ( $this->is_return_function_activated( $order ) ) {
-				throw new \Exception( esc_html__( 'Already activated!', 'postnl-for-woocommerce' ) );
-			}
-
 			if ( $this->is_v4_label( $order ) ) {
 				throw new \Exception( esc_html__( 'The return function cannot be activated for labels created with the new PostNL API.', 'postnl-for-woocommerce' ) );
+			}
+
+			if ( ! $this->is_return_function_available( $order ) ) {
+				throw new \Exception( esc_html__( 'The return function is not available for this order.', 'postnl-for-woocommerce' ) );
+			}
+
+			if ( $this->is_return_function_activated( $order ) ) {
+				throw new \Exception( esc_html__( 'Already activated!', 'postnl-for-woocommerce' ) );
 			}
 
 			$response = $this->service_factory()->return_label_service()->activate( (int) $order_id );

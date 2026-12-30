@@ -206,6 +206,10 @@ class Response_MapperTest extends UnitTestCase {
 			),
 			$record
 		);
+		$this->assertTrue(
+			\PostNLWooCommerce\Order\Base::is_v4_label_record( array( 'label' => $record ) ),
+			'The Activate return function gate must read a single A6 record as V4.'
+		);
 	}
 
 	/**

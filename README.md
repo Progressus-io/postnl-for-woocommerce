@@ -28,7 +28,7 @@ PostNL’s official extension for WooCommerce on WordPress. Manage your national
 ## Changelog
 
 ### 6.0.0
-* Tweak: The "Activate return function" button no longer shows for labels created with the new PostNL API. Labels created before the upgrade keep it.
+* Tweak: The return function can no longer be activated for labels created with the new PostNL API, and the "Activate return function" button only shows for an existing label created before the upgrade.
 
 ### 5.9.15
 * Fix: Speed up the checkout and the shipping zones screen when many shipping zones use PostNL.

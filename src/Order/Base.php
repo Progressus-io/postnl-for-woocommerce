@@ -1838,4 +1838,40 @@ abstract class Base {
 
 		return 'yes' === $order->get_meta( $this->is_return_activated_meta );
 	}
+
+	/**
+	 * Check if the order's outbound label was created on the V4 API.
+	 *
+	 * @param \WC_Order $order Order object.
+	 *
+	 * @return bool
+	 *
+	 * @since 6.0.0
+	 */
+	public function is_v4_label( $order ) {
+		$order_data = $order->get_meta( $this->meta_name );
+
+		return self::is_v4_label_record( is_array( $order_data ) ? ( $order_data['labels'] ?? array() ) : array() );
+	}
+
+	/**
+	 * Check if the outbound record in a set of stored labels carries the V4 API version tag.
+	 *
+	 * Only the outbound 'label' record counts: the return function is activated on its
+	 * barcode, and a return label created on V4 for a pre-upgrade shipment does not make
+	 * the shipment itself a V4 one.
+	 *
+	 * @param mixed $labels Label records from _postnl_order_metadata['labels'].
+	 *
+	 * @return bool
+	 *
+	 * @since 6.0.0
+	 */
+	public static function is_v4_label_record( $labels ) {
+		if ( ! is_array( $labels ) || ! isset( $labels['label'] ) || ! is_array( $labels['label'] ) ) {
+			return false;
+		}
+
+		return 'v4' === ( $labels['label']['api_version'] ?? '' );
+	}
 }

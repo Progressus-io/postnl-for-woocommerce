@@ -357,8 +357,16 @@ class Single extends Base {
 
 	/**
 	 * Adds an 'Activate return function' button.
+	 *
+	 * Labels created on V4 never get the button; only labels created before the V4 upgrade can be activated.
+	 *
+	 * @param \WC_Order $order Order object.
 	 */
 	public function activate_return_function_html( $order ) {
+		if ( $this->is_v4_label( $order ) ) {
+			return;
+		}
+
 		if ( 'shipping_return' === $this->settings->get_return_shipment_and_labels() && 'no' === $this->settings->get_return_shipment_and_labels_all() && 'NL' === $order->get_shipping_country() && 'NL' === Utils::get_base_country() && ! Utils::is_order_eligible_auto_letterbox( $order ) ) {
 			?>
 			<hr id="postnl_break_2">
@@ -637,6 +645,10 @@ class Single extends Base {
 
 			if ( $this->is_return_function_activated( $order ) ) {
 				throw new \Exception( esc_html__( 'Already activated!', 'postnl-for-woocommerce' ) );
+			}
+
+			if ( $this->is_v4_label( $order ) ) {
+				throw new \Exception( esc_html__( 'The return function cannot be activated for labels created with the new PostNL API.', 'postnl-for-woocommerce' ) );
 			}
 
 			$response = $this->service_factory()->return_label_service()->activate( (int) $order_id );

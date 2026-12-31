@@ -28,6 +28,7 @@ PostNL’s official extension for WooCommerce on WordPress. Manage your national
 ## Changelog
 
 ### 6.0.0
+* Fix: Activating the return function failed because the request was sent to a PostNL address that no longer exists.
 * Tweak: The return function can no longer be activated for labels created with the new PostNL API, and the "Activate return function" button only shows for an existing label created before the upgrade.
 
 ### 5.9.15

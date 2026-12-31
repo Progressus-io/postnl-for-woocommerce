@@ -81,6 +81,10 @@ Follow these instructions (https://www.postnl.nl/Images/aanvragen-api-key-stappe
 
 == Changelog ==
 
+= 6.0.0 (2026-xx-xx) =
+* Fix: Activating the return function failed because the request was sent to a PostNL address that no longer exists.
+* Tweak: The return function can no longer be activated for labels created with the new PostNL API, and the "Activate return function" button only shows for an existing label created before the upgrade.
+
 = 5.9.15 (2026-12-17) =
 * Fix: Speed up the checkout and the shipping zones screen when many shipping zones use PostNL.
 * Fix: Creating labels in bulk with Label Format A4 could end in a critical error when the orders page was opened while the format was still A6.

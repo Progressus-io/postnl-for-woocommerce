@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  *   logic.
  *
  * - activate(): wraps Shipment_and_Return\Client which calls the PostNL
- *   /parcels/v1/shipment/activatereturn endpoint.  This mirrors what
+ *   /v1/shipment/activatereturn endpoint.  This mirrors what
  *   Order\Single::postnl_activate_return_function() does today.
  *
  * @package PostNLWooCommerce\Rest_API\Legacy

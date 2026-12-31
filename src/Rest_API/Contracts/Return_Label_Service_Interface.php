@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  *    in _postnl_order_metadata['labels']['return-label'].
  *
  * 2. activate(): Activates the return function on an existing shipment via
- *    /parcels/v1/shipment/activatereturn (Shipment_and_Return\Client).  Called
+ *    /v1/shipment/activatereturn (Shipment_and_Return\Client).  Called
  *    from Order\Single::postnl_activate_return_function() when the admin clicks
  *    "Activate Return" in the order meta box.
  *
@@ -101,14 +101,14 @@ interface Return_Label_Service_Interface {
 	 *   4. Checks $response['successFulBarcodes'] to confirm activation.
 	 *   5. On success, stores 'yes' in _postnl_return_activated order meta.
 	 *
-	 * The current PostNL endpoint is /parcels/v1/shipment/activatereturn (POST).
+	 * The current PostNL endpoint is /v1/shipment/activatereturn (POST).
 	 *
 	 * @param int $order_id WooCommerce order ID.  The barcode is read from the
 	 *                      order's _postnl_order_metadata (via
 	 *                      Shipment_and_Return\Item_Info::get_barcode()).
 	 *
 	 * @return array {
-	 *     JSON-decoded PostNL /parcels/v1/shipment/activatereturn response body.
+	 *     JSON-decoded PostNL /v1/shipment/activatereturn response body.
 	 *
 	 *     @type string[] $successFulBarcodes Barcodes for which return was activated.
 	 *                                        Non-empty on success.

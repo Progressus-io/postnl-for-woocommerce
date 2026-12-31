@@ -1366,6 +1366,7 @@ class ServiceTest extends UnitTestCase {
 
 		$this->assertArrayHasKey( 'label', $labels );
 		$this->assertSame( 'v4', $labels['label']['api_version'], 'The rebuilt record must still be tagged as V4.' );
+		$this->assertTrue( \PostNLWooCommerce\Order\Base::is_v4_label_record( $labels ), 'The Activate return function gate must read the merged record as V4.' );
 		$this->assertSame( 'CE123456789NL', $labels['label']['partner_barcode'], 'The partner barcode must survive the merge.' );
 		$this->assertSame( 'PARTNER-77', $labels['label']['partner_id'], 'The partner id must survive the merge.' );
 	}
@@ -1386,6 +1387,7 @@ class ServiceTest extends UnitTestCase {
 		$labels = $this->finalize_label_records( $service, $this->merged_label_records(), '', '' );
 
 		$this->assertSame( 'v4', $labels['label']['api_version'], 'The V4 tag is unconditional.' );
+		$this->assertTrue( \PostNLWooCommerce\Order\Base::is_v4_label_record( $labels ), 'The Activate return function gate must read the merged record as V4.' );
 		$this->assertArrayNotHasKey( 'partner_barcode', $labels['label'] );
 		$this->assertArrayNotHasKey( 'partner_id', $labels['label'] );
 	}

@@ -40,7 +40,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * return from a Belgian customer is a consumerPrint return; that is a follow-on and
  * is not implemented, and those orders fall back to the untouched legacy pipeline.
  * activate() is unchanged: it still calls the V1
- * /parcels/v1/shipment/activatereturn endpoint via the legacy service, since
+ * /v1/shipment/activatereturn endpoint via the legacy service, since
  * that operation is not part of the return/generate migration. Because both
  * gates (a validated V4 key and the per-flow flag) default off, merging this
  * changes nothing for merchants.
@@ -271,7 +271,7 @@ class Service extends Order_Base implements Return_Label_Service_Interface {
 	 * Activate the return function on an existing outbound shipment.
 	 *
 	 * Unchanged by the return/generate migration — delegates to the legacy
-	 * service, which calls the V1 /parcels/v1/shipment/activatereturn endpoint.
+	 * service, which calls the V1 /v1/shipment/activatereturn endpoint.
 	 *
 	 * @param int $order_id WooCommerce order ID.
 	 * @return array JSON-decoded PostNL activatereturn response body.
